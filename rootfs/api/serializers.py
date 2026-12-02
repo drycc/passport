@@ -9,7 +9,7 @@ from oauth2_provider.models import Grant, AccessToken
 from rest_framework import serializers
 
 from api.models import Message, MessagePreference
-from api.utils import timestamp2datetime
+from api.utils import timestamp2datetime, validate_webhook_url
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
@@ -89,6 +89,11 @@ class MessageSerializer(serializers.ModelSerializer):
 
 class MessagePreferenceSerializer(serializers.ModelSerializer):
     """Serialize message preference model."""
+
+    def validate_webhook_url(self, value):
+        if not value:
+            return value
+        return validate_webhook_url(value)
 
     class Meta:
         model = MessagePreference

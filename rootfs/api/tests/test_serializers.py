@@ -1,4 +1,6 @@
+import socket
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -54,6 +56,58 @@ class SerializerTestCase(TestCase):
         data = MessagePreferenceSerializer(self.preference).data
         self.assertIn('notify_alert', data)
         self.assertTrue(data['notify_alert'])
+
+    def test_message_preference_serializer_accepts_blank_webhook_with_notification_flags(self):
+        data = {
+            'email_alerts': False,
+            'push_alerts': True,
+            'webhook_url': '',
+            'notify_security': False,
+            'notify_system': False,
+            'notify_product': False,
+            'notify_alert': False,
+            'notify_service': False,
+        }
+        serializer = MessagePreferenceSerializer(self.preference, data=data)
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(serializer.validated_data, data)
+
+    @patch('socket.getaddrinfo')
+    def test_message_preference_serializer_rejects_mixed_public_and_private_dns(
+        self, mock_getaddrinfo
+    ):
+        mock_getaddrinfo.return_value = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, '', ('10.0.0.1', 443)),
+        ]
+        serializer = MessagePreferenceSerializer(data={
+            'webhook_url': 'https://public.example.com/webhook',
+        })
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('webhook_url', serializer.errors)
+
+    @patch('socket.getaddrinfo')
+    def test_message_preference_serializer_rejects_webhook_userinfo(self, mock_getaddrinfo):
+        serializer = MessagePreferenceSerializer(data={
+            'webhook_url': 'https://user:secret@public.example.com/webhook',
+        })
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn('webhook_url', serializer.errors)
+        mock_getaddrinfo.assert_not_called()
+
+    @patch('socket.getaddrinfo')
+    def test_message_preference_serializer_accepts_public_webhook(self, mock_getaddrinfo):
+        mock_getaddrinfo.return_value = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443)),
+        ]
+        url = 'https://public.example.com/webhook'
+        serializer = MessagePreferenceSerializer(data={'webhook_url': url})
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(serializer.validated_data['webhook_url'], url)
 
 
 class TestUserTokensSerializer(TestCase):
