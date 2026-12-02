@@ -4,8 +4,6 @@ import { globalState, fetchGlobalSettings, invalidateMessages } from '../store'
 import { onMounted } from 'vue'
 import { markAllAsRead } from '../services/messages'
 
-const emit = defineEmits(['mark-all-read'])
-
 onMounted(async () => {
     await fetchGlobalSettings()
 })
@@ -14,7 +12,6 @@ const handleMarkAllAsRead = async () => {
     try {
         await markAllAsRead()
         invalidateMessages()
-        emit('mark-all-read')
     } catch (e) {
         console.error('Failed to mark all as read', e)
     }

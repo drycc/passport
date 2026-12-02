@@ -37,7 +37,10 @@ const filteredMessages = computed(() => messages.value)
 const hasPrevious = computed(() => offset.value > 0)
 const hasNext = computed(() => offset.value + messages.value.length < totalCount.value)
 
+let latestRequestId = 0
+
 const fetchMessages = async () => {
+    const requestId = ++latestRequestId
     loading.value = true
     try {
         const category = currentCategory.value === 'all' || currentCategory.value === 'unread'
@@ -46,12 +49,13 @@ const fetchMessages = async () => {
         const isRead = currentCategory.value === 'unread' ? false : undefined
         const res = await getMessages(category, limit.value, offset.value, isRead, searchQuery.value || undefined)
         const payload = dealMessages(res)
+        if (requestId !== latestRequestId) return
         messages.value = payload.results
         totalCount.value = payload.count
     } catch (e) {
         console.error('Failed to fetch messages', e)
     } finally {
-        loading.value = false
+        if (requestId === latestRequestId) loading.value = false
     }
 }
 
@@ -92,13 +96,13 @@ watch(() => globalState.messagesVersion, () => {
 })
 
 const goPreviousPage = async () => {
-    if (!hasPrevious.value) return
+    if (loading.value || !hasPrevious.value) return
     offset.value = Math.max(0, offset.value - limit.value)
     await fetchMessages()
 }
 
 const goNextPage = async () => {
-    if (!hasNext.value) return
+    if (loading.value || !hasNext.value) return
     offset.value += limit.value
     await fetchMessages()
 }
@@ -236,7 +240,7 @@ const getCategoryName = (category: string) => {
   </section>
 
   <!-- Right sidebar -->
-  <MessageRightSidebar @mark-all-read="fetchMessages" />
+  <MessageRightSidebar />
     </main>
 </div>
 </template>
