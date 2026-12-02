@@ -240,10 +240,18 @@ class TestUserDetailView(APITestCase):
         url = '/user/info'
         response = self.client.put(url, {'first_name': 'Updated'})
 
-        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
         self.user.refresh_from_db()
         self.assertEqual(self.user.first_name, '')
         self.assertEqual(cache.get(f'user:serializer:{self.user.pk}'), {'first_name': 'Updated'})
+
+    @patch('api.views.api.settings.EMAIL_HOST', '')
+    def test_update_user_detail_saves_immediately_without_smtp(self):
+        response = self.client.put('/user/info', {'first_name': 'Updated'})
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'Updated')
 
     def test_update_user_detail_fails_validation(self):
         url = '/user/info'
@@ -384,6 +392,73 @@ class TestUserAccountPasswordView(APITestCase):
 
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password('newpassword123'))
+
+    def test_update_password_rejects_wrong_current_password(self):
+        response = self.client.put('/user/password', {
+            'password': 'wrongpassword123',
+            'new_password': 'newpassword123',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data['detail'], 'Current password does not match')
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('oldpassword123'))
+
+    def test_update_password_rejects_short_new_password(self):
+        response = self.client.put('/user/password', {
+            'password': 'oldpassword123',
+            'new_password': 'short',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('oldpassword123'))
+
+    def test_update_password_requires_new_password(self):
+        response = self.client.put('/user/password', {
+            'password': 'oldpassword123',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data['detail'], 'new_password is a required field')
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('oldpassword123'))
+
+    def test_update_password_requires_current_password(self):
+        response = self.client.put('/user/password', {
+            'new_password': 'newpassword123',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data['detail'], 'password is a required field')
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('oldpassword123'))
+
+    @patch('api.views.api.settings.LDAP_ENDPOINT', 'ldap://ldap.example.com')
+    def test_update_password_rejects_ldap(self):
+        response = self.client.put('/user/password', {
+            'password': 'oldpassword123',
+            'new_password': 'newpassword123',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            response.data['detail'], 'You cannot change user info when ldap is enabled.'
+        )
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('oldpassword123'))
+
+    def test_update_password_rejects_unauthenticated(self):
+        self.client.force_authenticate(user=None)
+
+        response = self.client.put('/user/password', {
+            'password': 'oldpassword123',
+            'new_password': 'newpassword123',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('oldpassword123'))
 
 
 class TestIdentityProviderView(APITestCase):

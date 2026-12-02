@@ -15,7 +15,7 @@ from django.urls import reverse_lazy
 from django.views.generic import View
 
 from rest_framework import status, viewsets
-from rest_framework.exceptions import AuthenticationFailed, ValidationError
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -276,8 +276,8 @@ class UserDetailView(NormalUserViewSet):
             cache_key = "user:serializer:%s" % user.pk
             cache.set(cache_key, request.data, 60 * 30)
             user.email_user(mail_subject, message, fail_silently=True)
-        else:
-            user_serializer.save()
+            return Response(status=status.HTTP_202_ACCEPTED)
+        user_serializer.save()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -314,7 +314,7 @@ class UserAccountPasswordView(APIView):
         if len(request.data.get('new_password')) < 8:
             raise DryccException("password must be 8 or more characters. ")
         if not request.user.check_password(request.data['password']):
-            raise AuthenticationFailed('Current password does not match')
+            raise DryccException('Current password does not match')
         request.user.set_password(request.data['new_password'])
         request.user.save()
         auth.logout(request)
