@@ -51,7 +51,10 @@ CONN_MAX_AGE = 60 * 3
 
 # SECURITY: change this to allowed fqdn's to prevent host poisioning attacks
 # https://docs.djangoproject.com/en/2.2/ref/settings/#allowed-hosts
-ALLOWED_HOSTS = ['*']
+PLATFORM_DOMAIN = os.environ.get('PLATFORM_DOMAIN')
+ALLOWED_HOSTS = [f'.{PLATFORM_DOMAIN}'] if PLATFORM_DOMAIN else [
+    'localhost', '127.0.0.1', 'testserver',
+]
 
 # Internationalization
 # https://docs.djangoproject.com/en/2.2/topics/i18n/
@@ -144,7 +147,12 @@ LOGIN_REDIRECT_URL = '/'
 
 # Security settings
 CORS_ALLOW_CREDENTIALS = True
-CORS_ALLOW_ALL_ORIGINS = True
+CORS_ALLOW_ALL_ORIGINS = False
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',')
+    if origin.strip()
+]
 CORS_ALLOW_METHODS = (
     'DELETE',
     'GET',

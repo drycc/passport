@@ -52,10 +52,12 @@ class UtilsTestCase(TestCase):
         for generator, token in zip(generators, tokens):
             self.assertFalse(generator.check_token(self.user, token))
 
+    @override_settings(ALLOWED_HOSTS=['.example.com'])
     def test_get_local_host(self):
         request = self.factory.get('/user/info', secure=True, HTTP_HOST='example.com')
         self.assertEqual(get_local_host(request), 'https://example.com')
 
+    @override_settings(ALLOWED_HOSTS=['.example.com'])
     @override_settings(SOCIAL_AUTH_LOGIN_CALLBACK_URL='/oauth/callback')
     def test_get_oauth_callback(self):
         request = self.factory.get('/user/login', secure=True, HTTP_HOST='example.com')
@@ -74,6 +76,7 @@ class UtilsTestCase(TestCase):
     def test_validate_reserved_names_accepts_normal_name(self):
         validate_reserved_names('normal-user')
 
+    @override_settings(ALLOWED_HOSTS=['.example.com'])
     @override_settings(EMAIL_HOST='smtp.example.com')
     @patch('api.utils.render_to_string', return_value='rendered body')
     def test_send_activation_email(self, mock_render):
