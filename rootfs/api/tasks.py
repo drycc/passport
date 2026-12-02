@@ -4,13 +4,19 @@ import logging
 from django.conf import settings
 from celery import shared_task
 from api.utils import send_email_notification, send_webhook_notification
-from api.models import MessagePreference
+from api.models import Message, MessagePreference
 
 logger = logging.getLogger(__name__)
 
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=10)
-def send_notification(self, message) -> None:
+def send_notification(self, message_id: int) -> None:
+    try:
+        message = Message.objects.select_related('user').get(pk=message_id)
+    except Message.DoesNotExist:
+        logger.info("Message %s does not exist; skipping notification", message_id)
+        return
+
     use_email, use_webhook = False, False
     try:
         preference = message.user.message_preference
