@@ -37,16 +37,18 @@ class RegistrationForm(UserCreationForm):
         h_captcha_token = self.data.get("h-captcha-response")
         if settings.H_CAPTCHA_KEY and settings.H_CAPTCHA_SECRET:
             try:
-                success = requests.post('https://hcaptcha.com/siteverify', data={
+                response = requests.post('https://hcaptcha.com/siteverify', data={
                     'secret': settings.H_CAPTCHA_SECRET,
                     'response': h_captcha_token,
-                }, timeout=(3, 5)).json()["success"]
-            except (requests.exceptions.RequestException, ValueError, KeyError):
+                }, timeout=(3, 5))
+                response.raise_for_status()
+                payload = response.json()
+            except (requests.exceptions.RequestException, ValueError):
                 raise ValidationError(
                     _('Error verifying HCAPTCHA, please try again.'),
                     code="captcha_invalid",
                 )
-            if not success:
+            if not isinstance(payload, dict) or payload.get('success') is not True:
                 raise ValidationError(
                     _('Error verifying HCAPTCHA, please try again.'),
                     code="captcha_invalid",

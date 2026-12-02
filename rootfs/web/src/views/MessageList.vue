@@ -231,8 +231,8 @@ const getCategoryName = (category: string) => {
           <div class="p-4 border-t border-slate-100 bg-slate-50/50 flex justify-between items-center text-xs text-slate-500 mt-auto">
               <div class="flex items-center gap-4">
                   <span>Showing {{ filteredMessages.length }} of {{ totalCount }} messages</span>
-                  <button class="disabled:text-slate-300" :disabled="!hasPrevious" @click="goPreviousPage">Previous</button>
-                  <button class="disabled:text-slate-300" :disabled="!hasNext" @click="goNextPage">Next</button>
+                  <button class="disabled:text-slate-300" :disabled="loading || !hasPrevious" @click="goPreviousPage">Previous</button>
+                  <button class="disabled:text-slate-300" :disabled="loading || !hasNext" @click="goNextPage">Next</button>
               </div>
               <router-link to="/messages/preferences" class="font-medium text-primary hover:text-primary-700 transition-colors">Message Preferences</router-link>
           </div>

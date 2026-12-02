@@ -2,7 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { globalState } from "../../src/store";
+import { globalState, invalidateMessages } from "../../src/store";
 
 const { getMessagesMock, getMessageDetailMock, getSettingsMock, markAllAsReadMock } =
   vi.hoisted(() => ({
@@ -55,6 +55,14 @@ function message(id: string, isRead: boolean, title = `Message ${id}`): Message 
     is_read: isRead,
     severity: "info",
   };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
 }
 
 function messageListResponse(
@@ -123,6 +131,22 @@ async function mountOverview() {
   });
   wrappers.push(wrapper);
   await flushPromises();
+  return wrapper;
+}
+
+async function mountNavBar() {
+  const router = await testRouter("/");
+  const { default: NavBar } = await import("../../src/components/NavBar.vue");
+  const wrapper = mount(NavBar, {
+    global: {
+      plugins: [router],
+      stubs: {
+        NavMenu: true,
+        UserMenu: true,
+      },
+    },
+  });
+  wrappers.push(wrapper);
   return wrapper;
 }
 
@@ -274,5 +298,69 @@ describe("authoritative unread state", () => {
     expect(globalState.unreadCount).toBe(0);
     expectIndicators(wrapper, false);
     expectAuthoritativeRequests(2);
+  });
+
+  it("ignores request A after request B replaces it without clearing B's loading state", async () => {
+    const requestAUnread = deferred<MessageListResponse>();
+    const requestARecent = deferred<MessageListResponse>();
+    const requestBUnread = deferred<MessageListResponse>();
+    const requestBRecent = deferred<MessageListResponse>();
+    getMessagesMock
+      .mockReturnValueOnce(requestAUnread.promise)
+      .mockReturnValueOnce(requestARecent.promise)
+      .mockReturnValueOnce(requestBUnread.promise)
+      .mockReturnValueOnce(requestBRecent.promise);
+    const wrapper = await mountNavBar();
+    expectAuthoritativeRequests();
+    invalidateMessages();
+    await wrapper.vm.$nextTick();
+    expectAuthoritativeRequests(2);
+
+    requestAUnread.resolve(
+      messageListResponse(9, [message("stale", false, "Stale unread")]),
+    );
+    requestARecent.resolve(
+      messageListResponse(1, [message("stale", false, "Stale recent")]),
+    );
+    await flushPromises();
+
+    expect(globalState.unreadCount).toBe(0);
+    expect(wrapper.text()).not.toContain("Stale recent");
+    expect(wrapper.text()).toContain("Loading...");
+
+    requestBUnread.resolve(
+      messageListResponse(2, [message("new", false, "New unread")]),
+    );
+    requestBRecent.resolve(
+      messageListResponse(1, [message("new", false, "New recent")]),
+    );
+    await flushPromises();
+
+    expect(globalState.unreadCount).toBe(2);
+    expect(wrapper.text()).toContain("New recent");
+    expect(wrapper.text()).not.toContain("Stale recent");
+    expect(wrapper.text()).not.toContain("Loading...");
+  });
+
+  it("ignores fetch responses that arrive after unmount", async () => {
+    const unreadRequest = deferred<MessageListResponse>();
+    const recentRequest = deferred<MessageListResponse>();
+    getMessagesMock
+      .mockReturnValueOnce(unreadRequest.promise)
+      .mockReturnValueOnce(recentRequest.promise);
+    globalState.unreadCount = 4;
+    const wrapper = await mountNavBar();
+    expectAuthoritativeRequests();
+
+    wrapper.unmount();
+    unreadRequest.resolve(
+      messageListResponse(9, [message("late", false, "Late unread")]),
+    );
+    recentRequest.resolve(
+      messageListResponse(1, [message("late", false, "Late recent")]),
+    );
+    await flushPromises();
+
+    expect(globalState.unreadCount).toBe(4);
   });
 });

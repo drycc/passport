@@ -200,8 +200,13 @@ describe("MessageList request state", () => {
     const wrapper = await mountMessageList();
     await flushPromises();
     const nextButton = getButton(wrapper, "Next");
+    const previousButton = getButton(wrapper, "Previous");
 
     await nextButton.trigger("click");
+    expect([
+      (previousButton.element as HTMLButtonElement).disabled,
+      (nextButton.element as HTMLButtonElement).disabled,
+    ]).toEqual([true, true]);
     await nextButton.trigger("click");
     await nextButton.trigger("click");
 
@@ -218,6 +223,10 @@ describe("MessageList request state", () => {
     nextRequest.resolve(messageResponse("Second page", 100));
     await flushPromises();
     expect(wrapper.text()).toContain("Second page");
+    expect([
+      (previousButton.element as HTMLButtonElement).disabled,
+      (nextButton.element as HTMLButtonElement).disabled,
+    ]).toEqual([false, false]);
   });
 
   it("refreshes the list once after one mark-all-read action", async () => {

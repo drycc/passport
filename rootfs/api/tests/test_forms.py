@@ -83,3 +83,39 @@ class RegistrationFormCaptchaTests(TestCase):
 
         self.assert_captcha_invalid(form)
         self.assert_captcha_request(mock_post)
+
+    @patch('api.forms.requests.post')
+    def test_captcha_json_list_is_controlled_validation_error(self, mock_post):
+        mock_post.return_value.json.return_value = []
+        form = RegistrationForm(data=self.form_data)
+
+        self.assert_captcha_invalid(form)
+        self.assert_captcha_request(mock_post)
+
+    @patch('api.forms.requests.post')
+    def test_captcha_json_null_is_controlled_validation_error(self, mock_post):
+        mock_post.return_value.json.return_value = None
+        form = RegistrationForm(data=self.form_data)
+
+        self.assert_captcha_invalid(form)
+        self.assert_captcha_request(mock_post)
+
+    @patch('api.forms.requests.post')
+    def test_captcha_non_boolean_success_values_are_rejected(self, mock_post):
+        for success in ('true', 1):
+            with self.subTest(success=success):
+                mock_post.return_value.json.return_value = {'success': success}
+                form = RegistrationForm(data=self.form_data)
+
+                self.assert_captcha_invalid(form)
+
+    @patch('api.forms.requests.post')
+    def test_captcha_http_error_is_controlled_validation_error(self, mock_post):
+        mock_post.return_value.json.return_value = {'success': True}
+        mock_post.return_value.raise_for_status.side_effect = requests.HTTPError(
+            'service unavailable',
+        )
+        form = RegistrationForm(data=self.form_data)
+
+        self.assert_captcha_invalid(form)
+        self.assert_captcha_request(mock_post)
