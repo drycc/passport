@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import NavBar from '../components/NavBar.vue'
 import MessageSidebar from '../components/MessageSidebar.vue'
@@ -7,20 +7,26 @@ import { ArrowLeft, Bell, ShieldAlert, Cpu, Activity, Info, AlertTriangle, Alert
 import MessageRightSidebar from '../components/MessageRightSidebar.vue'
 import { getMessageDetail, dealMessageDetail } from '../services/messages'
 import { formatMessageContent, safeActionUrl } from '../utils/messageContent'
+import { invalidateMessages } from '../store'
 
 const route = useRoute()
 const router = useRouter()
-const messageId = route.params.id as string
 
 const message = ref<any>(null)
 const loading = ref(false)
+let latestRequestId = 0
 
-onMounted(async () => {
+const loadMessage = async (messageId: string) => {
+    const requestId = ++latestRequestId
     loading.value = true
+    message.value = null
     try {
         const res = await getMessageDetail(messageId)
+        if (requestId !== latestRequestId) return
         message.value = dealMessageDetail(res)
+        invalidateMessages()
     } catch (e) {
+        if (requestId !== latestRequestId) return
         console.error('Failed to fetch message detail', e)
         message.value = {
             id: messageId,
@@ -31,9 +37,13 @@ onMounted(async () => {
             severity: 'info'
         }
     } finally {
-        loading.value = false
+        if (requestId === latestRequestId) loading.value = false
     }
-})
+}
+
+watch(() => route.params.id, (id) => {
+    void loadMessage(id as string)
+}, { immediate: true })
 
 // Custom parser: no external prose or brittle global CSS
 const parsedContent = computed(() => {
