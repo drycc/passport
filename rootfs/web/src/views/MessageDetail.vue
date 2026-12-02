@@ -6,6 +6,7 @@ import MessageSidebar from '../components/MessageSidebar.vue'
 import { ArrowLeft, Bell, ShieldAlert, Cpu, Activity, Info, AlertTriangle, AlertCircle, Clock, ChevronRight } from 'lucide-vue-next'
 import MessageRightSidebar from '../components/MessageRightSidebar.vue'
 import { getMessageDetail, dealMessageDetail } from '../services/messages'
+import { formatMessageContent, safeActionUrl } from '../utils/messageContent'
 
 const route = useRoute()
 const router = useRouter()
@@ -37,12 +38,7 @@ onMounted(async () => {
 // Custom parser: no external prose or brittle global CSS
 const parsedContent = computed(() => {
     if (!message.value) return '';
-    let text = message.value.fullContent;
-    
-    // Parse basic HTML tag markup
-    text = text.replace(/<b>(.*?)<\/b>/g, '<strong class="font-semibold text-slate-800">$1</strong>');
-    text = text.replace(/<code>(.*?)<\/code>/g, '<code class="bg-rose-50 text-rose-600 px-1.5 py-0.5 rounded border border-rose-100/60 text-[0.85em] font-mono leading-none">$1</code>');
-    
+    const text = formatMessageContent(message.value.fullContent);
     const lines = text.split('\n');
     let html = '';
     let inList = false;
@@ -76,6 +72,8 @@ const parsedContent = computed(() => {
     if (inList) html += '</ul>';
     return html;
 })
+
+const actionUrl = computed(() => safeActionUrl(message.value?.actionLink))
 
 const getCategoryIndicator = (category: string, severity: string) => {
     const map: Record<string, any> = {
@@ -145,8 +143,8 @@ const getCategoryIndicator = (category: string, severity: string) => {
                   <div class="text-[15px]" v-html="parsedContent"></div>
 
                   <!-- Action button (flows naturally after body) -->
-                  <div v-if="message.actionLink" class="mt-12">
-                      <a :href="message.actionLink" target="_blank" class="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary-600 text-white text-sm font-semibold rounded-lg shadow-sm transition-all focus:outline-none">
+                  <div v-if="actionUrl" class="mt-12">
+                      <a :href="actionUrl" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary-600 text-white text-sm font-semibold rounded-lg shadow-sm transition-all focus:outline-none">
                           {{ message.actionText }}
                           <ChevronRight class="w-4 h-4 opacity-80" />
                       </a>
