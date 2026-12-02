@@ -524,6 +524,7 @@ class TestUserMessageViews(APITestCase):
             client_id='my_test_client_id',
             client_secret='my_test_client_secret',
             authorization_grant_type='client-credentials',
+            allowed_scopes='passport:message',
             user=self.user
         )
 
