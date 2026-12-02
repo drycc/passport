@@ -2,7 +2,9 @@ from django.conf import settings
 from django.core.cache import cache
 from django.contrib import auth
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError, connection, Error
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError, connection, Error, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
@@ -28,7 +30,9 @@ from social_django.models import UserSocialAuth
 from api import serializers
 from api.exceptions import ServiceUnavailable, DryccException
 from api.models import Message, MessagePreference
-from api.utils import account_update_token_generator, get_local_host, get_user_socials
+from api.utils import (
+    account_update_token_generator, get_local_host, get_user_socials, validate_reserved_names
+)
 
 
 User = get_user_model()
@@ -163,6 +167,36 @@ class UserMessageViewSet(NormalUserViewSet):
 class OAuthCreateUserView(APIView):
     permission_classes = (AllowAny, )
 
+    @staticmethod
+    def _validate_oauth_user(username, email, password):
+        username = User.normalize_username(username)
+        user = User(username=username, email=email)
+        user.set_password(password)
+        validate_reserved_names(user.username)
+        try:
+            user.full_clean()
+            validate_password(password, user)
+        except DjangoValidationError as exc:
+            raise ValidationError(exc.messages) from exc
+        return user
+
+    @staticmethod
+    def _save_oauth_user(user, provider, uid, extra_data):
+        try:
+            with transaction.atomic():
+                try:
+                    user.save()
+                except IntegrityError as exc:
+                    raise ValidationError('username is already taken') from exc
+                UserSocialAuth.objects.create(
+                    user=user,
+                    provider=provider,
+                    uid=uid,
+                    extra_data=extra_data,
+                )
+        except IntegrityError as exc:
+            raise ValidationError('identity could not be linked') from exc
+
     def _create_oauth_user(self, request, username, password):
         pending = request.session.get('oauth_pending')
         if not pending:
@@ -178,6 +212,7 @@ class OAuthCreateUserView(APIView):
         email = pending.get('email')
         if not email:
             raise ValidationError('email is missing from oauth provider')
+        email = User.objects.normalize_email(email)
         if User.objects.filter(email=email).exists():
             raise ValidationError('email is already registered')
 
@@ -194,17 +229,8 @@ class OAuthCreateUserView(APIView):
             request.session.pop('oauth_pending', None)
             raise ValidationError('identity is already linked to another account')
 
-        try:
-            user = User.objects.create_user(username=username, email=email, password=password)
-        except IntegrityError:
-            raise ValidationError('username is already taken')
-
-        UserSocialAuth.objects.create(
-            user=user,
-            provider=provider,
-            uid=uid,
-            extra_data=extra_data,
-        )
+        user = self._validate_oauth_user(username, email, password)
+        self._save_oauth_user(user, provider, uid, extra_data)
 
         auth.login(request, user, backend='django.contrib.auth.backends.ModelBackend')
         request.session.pop('oauth_pending', None)

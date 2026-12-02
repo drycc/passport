@@ -5,8 +5,9 @@ from datetime import timedelta
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-from django.test import TestCase, RequestFactory
+from django.test import TestCase, RequestFactory, override_settings
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -454,6 +455,16 @@ class TestOAuthPendingAndCreateView(APITestCase):
     def setUp(self):
         self.client_handler = self.client.handler
 
+    def _set_pending_oauth(self, email='new@example.com'):
+        session = self.client.session
+        session['oauth_pending'] = {
+            'provider': 'feishu',
+            'email': email,
+            'uid': 'pending-uid',
+            'extra_data': {'email': email},
+        }
+        session.save()
+
     def test_oauth_pending_without_session_data(self):
         response = self.client.get(reverse('user_oauth_pending'))
 
@@ -497,6 +508,61 @@ class TestOAuthPendingAndCreateView(APITestCase):
         self.assertTrue(
             UserSocialAuth.objects.filter(provider='feishu', uid='pending-uid').exists()
         )
+
+    def test_oauth_create_user_rejects_reserved_username(self):
+        self._set_pending_oauth()
+
+        response = self.client.post(reverse('user_oauth_create'), {
+            'username': 'drycc',
+            'password': 'password123',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(User.objects.filter(username='drycc').exists())
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_oauth_create_user_rejects_malformed_email(self):
+        self._set_pending_oauth(email='not-an-email')
+
+        response = self.client.post(reverse('user_oauth_create'), {
+            'username': 'oauth-user',
+            'password': 'password123',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(User.objects.filter(username='oauth-user').exists())
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    @override_settings(AUTH_PASSWORD_VALIDATORS=[{
+        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+        'OPTIONS': {'min_length': 20},
+    }])
+    def test_oauth_create_user_enforces_configured_password_validators(self):
+        self._set_pending_oauth()
+
+        response = self.client.post(reverse('user_oauth_create'), {
+            'username': 'oauth-user',
+            'password': 'password123',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(User.objects.filter(username='oauth-user').exists())
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    @patch('api.views.api.UserSocialAuth.objects.create', side_effect=IntegrityError)
+    def test_oauth_create_user_rolls_back_user_and_skips_login_on_identity_failure(
+            self, _mock_create):
+        self._set_pending_oauth()
+        self.client.raise_request_exception = False
+
+        response = self.client.post(reverse('user_oauth_create'), {
+            'username': 'oauth-user',
+            'password': 'password123',
+        })
+
+        self.assertFalse(User.objects.filter(username='oauth-user').exists())
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertNotIn('_auth_user_id', self.client.session)
 
     def test_oauth_create_user_requires_pending(self):
         response = self.client.post(reverse('user_oauth_create'), {
