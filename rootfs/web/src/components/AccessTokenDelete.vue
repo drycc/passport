@@ -20,9 +20,12 @@
                                         <div>
                                             <div>
                                                 <div>
-                                                    <label class="block text-base font-medium text-slate-800 mb-6">Are you sure you want to delete the access token:
-                                                      <span class="font-mono text-sm text-slate-500 break-all bg-slate-100 px-2 py-1 rounded">{{ (token as any)?.token }}</span>?
-                                                    </label>
+                                                    <label class="block text-base font-medium text-slate-800 mb-4">Are you sure you want to delete this access token?</label>
+                                                    <dl class="space-y-2 text-sm text-slate-600 mb-6">
+                                                        <div class="flex gap-2"><dt class="font-medium text-slate-800">ID:</dt><dd>{{ (token as any)?.id }}</dd></div>
+                                                        <div class="flex gap-2"><dt class="font-medium text-slate-800">Application:</dt><dd>{{ (token as any)?.application }}</dd></div>
+                                                        <div class="flex gap-2"><dt class="font-medium text-slate-800">Scope:</dt><dd>{{ (token as any)?.scope }}</dd></div>
+                                                    </dl>
                                                     <div>
                                                         <div>
                                                         </div>

@@ -9,9 +9,10 @@ export function dealAccessTokenList(obj) {
         return {
             id: item.id,
             application: item.application,
-            token: item.token,
+            expires: item.expires,
+            scope: item.scope,
             created: item.created,
-            expires: item.expires
+            updated: item.updated
         }
     })
 }
