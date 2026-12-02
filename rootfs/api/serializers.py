@@ -56,15 +56,12 @@ class UserGrantsSerializer(serializers.ModelSerializer):
 
 class UserTokensSerializer(serializers.ModelSerializer):
     """Serialize user status for a AccessToken model."""
-    application = serializers.ReadOnlyField(source='application.name')
-    token_checksum = serializers.ReadOnlyField(required=False)
+    application = serializers.ReadOnlyField(source='application.name', allow_null=True)
 
     class Meta:
         model = AccessToken
-        fields = '__all__'
-        read_only_fields = ['id', 'user', 'source_refresh_token', 'token',
-                            'id_token', 'application', 'expires', 'scope',
-                            'created', 'updated']
+        fields = ['id', 'application', 'expires', 'scope', 'created', 'updated']
+        read_only_fields = fields
 
 
 class UserLogsSerializer(serializers.ModelSerializer):

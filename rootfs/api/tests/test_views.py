@@ -1,11 +1,13 @@
 """
 Test cases for API views
 """
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.test import TestCase, RequestFactory
 from django.contrib.auth import get_user_model
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APITestCase
 from rest_framework import status
 from oauth2_provider.models import AccessToken
@@ -19,6 +21,16 @@ from api.forms import RegistrationForm
 from api.models import Message, MessagePreference
 
 User = get_user_model()
+
+
+def _create_bearer_credentials(user, token, scope):
+    AccessToken.objects.create(
+        user=user,
+        token=token,
+        expires=timezone.now() + timedelta(hours=1),
+        scope=scope,
+    )
+    return {'HTTP_AUTHORIZATION': f'Bearer {token}'}
 
 
 class TestReadinessCheckView(TestCase):
@@ -191,13 +203,34 @@ class TestUserDetailView(APITestCase):
             email='test@example.com',
             password='testpass123'
         )
-        self.client.force_authenticate(user=self.user)
+        self.client.force_login(user=self.user)
 
     def test_get_user_detail(self):
         url = '/user/info'
         response = self.client.get(url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['username'], 'testuser')
+
+    def test_get_user_detail_with_openid_token(self):
+        self.client.logout()
+        credentials = _create_bearer_credentials(
+            self.user, 'detail-openid-get-token', 'openid'
+        )
+
+        response = self.client.get('/user/info', **credentials)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['username'], 'testuser')
+
+    def test_get_user_detail_rejects_profile_only_token(self):
+        self.client.logout()
+        credentials = _create_bearer_credentials(
+            self.user, 'detail-profile-get-token', 'profile'
+        )
+
+        response = self.client.get('/user/info', **credentials)
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
     @patch('api.views.api.settings.EMAIL_HOST', 'smtp.example.com')
     @patch('api.views.api.render_to_string', return_value='mail-body')
@@ -216,6 +249,73 @@ class TestUserDetailView(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('email', response.data)
+
+    def test_update_user_detail_with_openid_token(self):
+        self.client.logout()
+        credentials = _create_bearer_credentials(
+            self.user, 'detail-openid-put-token', 'openid'
+        )
+
+        response = self.client.put(
+            '/user/info', {'first_name': 'OAuth'}, **credentials
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'OAuth')
+
+    def test_update_user_detail_rejects_profile_only_token(self):
+        self.client.logout()
+        credentials = _create_bearer_credentials(
+            self.user, 'detail-profile-put-token', 'profile'
+        )
+
+        response = self.client.put(
+            '/user/info', {'first_name': 'Rejected'}, **credentials
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, '')
+
+
+class TestUserEmailView(APITestCase):
+    """Test user email viewset"""
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='testuser',
+            email='test@example.com',
+            password='testpass123'
+        )
+        self.client.force_login(user=self.user)
+
+    def test_get_user_email(self):
+        response = self.client.get('/user/email')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['email'], 'test@example.com')
+
+    def test_get_user_email_with_openid_token(self):
+        self.client.logout()
+        credentials = _create_bearer_credentials(
+            self.user, 'email-openid-get-token', 'openid'
+        )
+
+        response = self.client.get('/user/email', **credentials)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['email'], 'test@example.com')
+
+    def test_get_user_email_rejects_profile_only_token(self):
+        self.client.logout()
+        credentials = _create_bearer_credentials(
+            self.user, 'email-profile-get-token', 'profile'
+        )
+
+        response = self.client.get('/user/email', **credentials)
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
 
 class TestUserTokensView(APITestCase):
@@ -239,7 +339,19 @@ class TestUserTokensView(APITestCase):
     def test_list_user_tokens(self):
         url = reverse('user_tokens')
         response = self.client.get(url)
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data['results']), 1)
+        self.assertEqual(
+            set(response.data['results'][0]),
+            {'id', 'application', 'expires', 'scope', 'created', 'updated'},
+        )
+
+    def test_list_user_tokens_does_not_expose_raw_token(self):
+        response = self.client.get(reverse('user_tokens'))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertNotIn(self.token.token, response.content.decode())
 
     def test_delete_user_token(self):
         url = reverse('user_grants', args=[self.token.id])

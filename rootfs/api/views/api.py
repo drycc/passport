@@ -21,6 +21,7 @@ from rest_framework.viewsets import GenericViewSet
 from rest_framework.decorators import action
 from rest_framework.mixins import ListModelMixin, DestroyModelMixin
 
+from oauth2_provider.contrib.rest_framework import IsAuthenticatedOrTokenHasScope
 from oauth2_provider.models import AccessToken
 from social_django.models import UserSocialAuth
 
@@ -220,6 +221,7 @@ class OAuthCreateUserView(APIView):
 
 class UserDetailView(NormalUserViewSet):
     serializer_class = serializers.UserSerializer
+    permission_classes = [IsAuthenticatedOrTokenHasScope]
     required_scopes = ['openid']
     email_template_name = 'user/account_update_email.html'
 
@@ -257,6 +259,7 @@ class UserDetailView(NormalUserViewSet):
 
 class UserEmailView(NormalUserViewSet):
     serializer_class = serializers.UserEmailSerializer
+    permission_classes = [IsAuthenticatedOrTokenHasScope]
     required_scopes = ['openid']
 
     def get_object(self):
