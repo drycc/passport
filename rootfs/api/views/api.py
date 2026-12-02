@@ -19,13 +19,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import GenericViewSet
 from rest_framework.decorators import action
-from rest_framework.mixins import ListModelMixin, DestroyModelMixin
+from rest_framework.mixins import CreateModelMixin, ListModelMixin, DestroyModelMixin
 
-from oauth2_provider.contrib.rest_framework import IsAuthenticatedOrTokenHasScope
+from oauth2_provider.contrib.rest_framework import IsAuthenticatedOrTokenHasScope, TokenHasScope
 from oauth2_provider.models import AccessToken
 from social_django.models import UserSocialAuth
-
-from api.permissions import HasOAuthScope
 
 from api import serializers
 from api.exceptions import ServiceUnavailable, DryccException
@@ -320,10 +318,7 @@ class UserMessagePreferenceViewSet(NormalUserViewSet):
         return Response(serializer.data)
 
 
-class ServiceMessageViewSet(viewsets.ModelViewSet):
+class ServiceMessageViewSet(CreateModelMixin, GenericViewSet):
     serializer_class = serializers.ServiceMessageSerializer
-    permission_classes = [HasOAuthScope]
-    required_oauth_scopes = ['passport:message']
-
-    def get_queryset(self):
-        return Message.objects.all().order_by('-created_at')
+    permission_classes = [TokenHasScope]
+    required_scopes = ['passport:message']

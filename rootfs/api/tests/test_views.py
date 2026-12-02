@@ -3,10 +3,11 @@ Test cases for API views
 """
 from datetime import timedelta
 from unittest.mock import patch
+from urllib.parse import urlencode
 
 from django.test import TestCase, RequestFactory
 from django.contrib.auth import get_user_model
-from django.urls import reverse
+from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from rest_framework.test import APITestCase
 from rest_framework import status
@@ -18,7 +19,7 @@ from api.views import (
     ReadinessCheckView, LivenessCheckView, ActivateAccount
 )
 from api.forms import RegistrationForm
-from api.models import Message, MessagePreference
+from api.models import Application, Message, MessagePreference
 
 User = get_user_model()
 
@@ -625,54 +626,6 @@ class TestUserMessageViews(APITestCase):
         self.assertEqual(len(response.data['results']), 1)
         self.assertEqual(response.data['count'], 2)
 
-    def test_service_message_create(self):
-        from api.models import Application
-        from urllib.parse import urlencode
-
-        # Setup application
-        Application.objects.create(
-            name='test_app',
-            client_type='confidential',
-            client_id='my_test_client_id',
-            client_secret='my_test_client_secret',
-            authorization_grant_type='client-credentials',
-            allowed_scopes='passport:message',
-            user=self.user
-        )
-
-        # 1. Fetch access token via client-credentials flow
-        data = urlencode({
-            'grant_type': 'client_credentials',
-            'client_id': 'my_test_client_id',
-            'client_secret': 'my_test_client_secret',
-            'scope': 'passport:message'
-        })
-
-        token_response = self.client.post(
-            '/oauth/token/',
-            data=data,
-            content_type='application/x-www-form-urlencoded'
-        )
-
-        self.assertEqual(token_response.status_code, 200, token_response.json())
-        access_token = token_response.json()['access_token']
-
-        # 2. Use the access token to create a message
-        response = self.client.post('/messages/', {
-            'username': self.user.username,
-            'category': 'alert',
-            'title': 'Created from API',
-            'content': 'API created content',
-            'full_content': 'API created full content',
-            'severity': 'warning',
-            'is_read': False,
-            'action_link': '/messages',
-            'action_text': 'Open',
-        }, HTTP_AUTHORIZATION=f'Bearer {access_token}')
-
-        self.assertEqual(response.status_code, 201)
-        self.assertTrue(Message.objects.filter(user=self.user, title='Created from API').exists())
-
     def test_mark_all_messages_as_read(self):
         response = self.client.put(reverse('user_messages-mark-all-read'))
 
@@ -779,6 +732,113 @@ class TestUserMessageViews(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['count'], 2)
+
+
+class TestServiceMessageViews(APITestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='service-message-user',
+            email='service-message@example.com',
+            password='testpass123',
+        )
+        self.application = Application.objects.create(
+            name='service-message-test',
+            client_type='confidential',
+            client_id='service-message-client-id',
+            client_secret='service-message-client-secret',
+            authorization_grant_type='client-credentials',
+            allowed_scopes='passport:message openid',
+            user=self.user,
+        )
+        self.message_data = {
+            'username': self.user.username,
+            'category': 'alert',
+            'title': 'Created from API',
+            'content': 'API created content',
+            'full_content': 'API created full content',
+            'severity': 'warning',
+            'is_read': False,
+            'action_link': '/messages',
+            'action_text': 'Open',
+        }
+
+    def _get_access_token(self, scope='passport:message'):
+        response = self.client.post(
+            '/oauth/token/',
+            data=urlencode({
+                'grant_type': 'client_credentials',
+                'client_id': self.application.client_id,
+                'client_secret': 'service-message-client-secret',
+                'scope': scope,
+            }),
+            content_type='application/x-www-form-urlencoded',
+        )
+        self.assertEqual(response.status_code, 200, response.json())
+        return response.json()['access_token']
+
+    def _post_message(self, **credentials):
+        return self.client.post(
+            '/messages/', self.message_data, format='json', **credentials
+        )
+
+    def test_service_message_create_with_client_credentials_token(self):
+        access_token = self._get_access_token()
+
+        response = self._post_message(HTTP_AUTHORIZATION=f'Bearer {access_token}')
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        message = Message.objects.get(title='Created from API')
+        self.assertEqual(message.user, self.user)
+
+    def test_service_message_create_rejects_wrong_scope(self):
+        access_token = self._get_access_token(scope='openid')
+
+        response = self._post_message(HTTP_AUTHORIZATION=f'Bearer {access_token}')
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(Message.objects.filter(title='Created from API').exists())
+
+    def test_service_message_create_rejects_expired_token(self):
+        access_token = self._get_access_token()
+        AccessToken.objects.filter(token=access_token).update(
+            expires=timezone.now() - timedelta(seconds=1)
+        )
+
+        response = self._post_message(HTTP_AUTHORIZATION=f'Bearer {access_token}')
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(Message.objects.filter(title='Created from API').exists())
+
+    def test_service_message_create_rejects_session_credentials(self):
+        self.client.force_login(user=self.user)
+
+        response = self._post_message()
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(Message.objects.filter(title='Created from API').exists())
+
+    def test_service_message_create_rejects_session_authentication_with_bearer(self):
+        access_token = self._get_access_token()
+        self.client.force_login(user=self.user)
+
+        response = self._post_message(HTTP_AUTHORIZATION=f'Bearer {access_token}')
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(Message.objects.filter(title='Created from API').exists())
+
+    def test_service_message_list_returns_method_not_allowed(self):
+        access_token = self._get_access_token()
+
+        response = self.client.get(
+            '/messages/', HTTP_AUTHORIZATION=f'Bearer {access_token}'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+
+    def test_service_message_detail_route_is_absent(self):
+        with self.assertRaises(NoReverseMatch):
+            reverse('service_messages-detail', args=[1])
 
 
 class TestUserMessagePreferenceView(APITestCase):
