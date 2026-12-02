@@ -349,6 +349,7 @@ OAUTH2_PROVIDER = {
     "DEFAULT_SCOPES": ['openid', 'email', 'profile'],
     "DEFAULT_CODE_CHALLENGE_METHOD": 'S256',
 }
+OAUTH2_PROVIDER['COMPLIANT_BCP_RFC9700_PASSWORD_GRANT'] = True
 OAUTH2_PROVIDER_APPLICATION_MODEL = 'api.Application'
 
 # Cache Valkey Configuration
