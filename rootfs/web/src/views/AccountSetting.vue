@@ -50,7 +50,7 @@
                                             <div class="flex items-center gap-3">
                                                 <input autocomplete="off" placeholder="Your email address" @input="emailInputChange($event)"  id="new-e-mail" :value=user.email
                                                        class="flex-1 px-3 py-2 text-[13px] text-slate-700 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors disabled:bg-slate-50 disabled:text-slate-500"
-                                                       type="text">
+                                                       type="email">
 
                                                 
                                             </div>
@@ -381,7 +381,12 @@ export default {
         })
 
         const isPasswordFormValid = computed(() => {
-            return state.passwords.current && state.passwords.new && state.passwords.confirm;
+            return Boolean(
+                state.passwords.current &&
+                state.passwords.new.length >= 8 &&
+                state.passwords.confirm &&
+                state.passwords.new === state.passwords.confirm
+            );
         })
 
         const passwordMismatch = computed(() => {
@@ -390,12 +395,16 @@ export default {
         })
 
         onMounted(async () => {
-            const res = await getUser()
-            const userData = dealUser(res)
-            state.user = { ...userData }
-            state.originUser = { ...userData }
-            await fetchProviders()
-            await fetchIdentities()
+            try {
+                const res = await getUser()
+                const userData = dealUser(res)
+                state.user = { ...userData }
+                state.originUser = { ...userData }
+                await fetchProviders()
+                await fetchIdentities()
+            } catch {
+                // Request errors are reported by the centralized API interceptor.
+            }
         })
 
         const fetchProviders = async () => {
@@ -430,9 +439,13 @@ export default {
             if (!identity?.id) {
                 return
             }
-            await unlinkIdentity(identity.id)
-            ElMessage.success("Unlinked successfully.")
-            await fetchIdentities()
+            try {
+                await unlinkIdentity(identity.id)
+                ElMessage.success("Unlinked successfully.")
+                await fetchIdentities()
+            } catch {
+                // Request errors are reported by the centralized API interceptor.
+            }
         }
 
         const updateUser = () => {
@@ -478,25 +491,25 @@ export default {
         const confirmNewPasswordChange = (event) => {
             state.passwords.confirm = event.currentTarget.value
         }
-        const submitProfile = () => {
-            var re = /^[a-z0-9][\w\.\-]*@[a-z0-9\-]+(\.[a-z]{2,5}){1,2}$/;
-            if(!re.test(state.user.email)) {
-                ElMessage.error("This email is not valid.")
-                return;
-            }
-            putAccount({
-              email: state.user.email,
-              first_name: state.user.first_name,
-              last_name: state.user.last_name
-            }).then(res=>{
-                if (res.status == 204) {
+        const submitProfile = async () => {
+            try {
+                const res = await putAccount({
+                    email: state.user.email,
+                    first_name: state.user.first_name,
+                    last_name: state.user.last_name
+                })
+                if (res.status === 202) {
+                    ElMessage.success("Profile update pending email confirmation")
+                } else if (res.status === 204) {
                     updateUser()
                     ElMessage.success("Profile updated successfully")
                 }
-            })
+            } catch {
+                // Request errors are reported by the centralized API interceptor.
+            }
         }
 
-        const submitPassowrd = () => {
+        const submitPassowrd = async () => {
             if (state.passwords.current == state.passwords.new){
                 ElMessage.error("Current Password and New Password are the same.")
             } else if( state.passwords.new.length < 8){
@@ -504,27 +517,15 @@ export default {
             } else if (state.passwords.new != state.passwords.confirm){
                 ElMessage.error("New Password Confirm and New Password are different.")
             }else {
-                putAccountPassword({password: state.passwords.current, new_password: state.passwords.new}).then(res=>{
-                    if (res.status == 204) {
-                        router.push({ path: `/` })
+                try {
+                    const res = await putAccountPassword({password: state.passwords.current, new_password: state.passwords.new})
+                    if (res.status === 204) {
+                        await router.push({ path: `/` })
                     }
-                })
+                } catch {
+                    // Request errors are reported by the centralized API interceptor.
+                }
             }
-        }
-
-        const cancelEmail = () => {
-            state.emailBTN = hiddenBTN
-            state.user.email = state.originUser.email
-        }
-
-        const cancelFirstName = () => {
-            state.firstNameBTN = hiddenBTN
-            state.user.first_name = state.originUser.first_name
-        }
-
-        const cancelLastName = () => {
-            state.lastNameBTN = hiddenBTN
-            state.user.last_name = state.originUser.last_name
         }
 
         const getProviderIcon = (providerName) => {
