@@ -15,7 +15,7 @@ logger_class = 'passport.gunicorn.logging.Logging'
 loglevel = 'info'
 errorlog = '-'
 accesslog = '-'
-access_log_format = '%(h)s "%(r)s" %(s)s %(b)s "%(a)s"'
+access_log_format = '%(h)s "%(m)s %(U)s" %(s)s %(b)s "%(a)s"'
 
 
 def worker_int(worker):
