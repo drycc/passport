@@ -140,14 +140,35 @@ class TestActivateAccount(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, '/user/activate/fail/')
 
+    def test_activate_account_rejects_active_user_without_session(self):
+        from django.utils.http import urlsafe_base64_encode
+        from django.utils.encoding import force_bytes
+        from django.contrib.messages.storage.fallback import FallbackStorage
+        from api.utils import activation_token_generator
+
+        self.user.is_active = True
+        self.user.save()
+        uid = urlsafe_base64_encode(force_bytes(self.user.pk))
+        token = activation_token_generator.make_token(self.user)
+        request = self.factory.get(f'/activate/{uid}/{token}/')
+        request.session = self.client.session
+        messages = FallbackStorage(request)
+        setattr(request, '_messages', messages)
+
+        response = ActivateAccount.as_view()(request, uidb64=uid, token=token)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, '/user/activate/fail/')
+        self.assertNotIn('_auth_user_id', request.session)
+
     def test_activate_account_valid_token(self):
         from django.utils.http import urlsafe_base64_encode
         from django.utils.encoding import force_bytes
         from django.contrib.messages.storage.fallback import FallbackStorage
-        from api.utils import token_generator
+        from api.utils import activation_token_generator
 
         uid = urlsafe_base64_encode(force_bytes(self.user.pk))
-        token = token_generator.make_token(self.user)
+        token = activation_token_generator.make_token(self.user)
         request = self.factory.get(f'/activate/{uid}/{token}/')
         request.session = self.client.session
         messages = FallbackStorage(request)
@@ -807,14 +828,23 @@ class TestUpdateAccountView(TestCase):
             password='password123'
         )
 
+    def test_activation_and_update_tokens_are_not_interchangeable(self):
+        from api.utils import activation_token_generator, account_update_token_generator
+
+        activation_token = activation_token_generator.make_token(self.user)
+        update_token = account_update_token_generator.make_token(self.user)
+
+        self.assertFalse(activation_token_generator.check_token(self.user, update_token))
+        self.assertFalse(account_update_token_generator.check_token(self.user, activation_token))
+
     def test_update_account_applies_cached_serializer_data(self):
         from django.utils.http import urlsafe_base64_encode
         from django.utils.encoding import force_bytes
-        from api.utils import token_generator
+        from api.utils import account_update_token_generator
 
         cache.set(f'user:serializer:{self.user.pk}', {'first_name': 'Cached'}, 1800)
         uid = urlsafe_base64_encode(force_bytes(self.user.pk))
-        token = token_generator.make_token(self.user)
+        token = account_update_token_generator.make_token(self.user)
 
         response = self.client.get(reverse('user_update_account', args=[uid, token]))
 
@@ -836,10 +866,10 @@ class TestUpdateAccountView(TestCase):
     def test_update_account_without_cached_data_renders_fail(self):
         from django.utils.http import urlsafe_base64_encode
         from django.utils.encoding import force_bytes
-        from api.utils import token_generator
+        from api.utils import account_update_token_generator
 
         uid = urlsafe_base64_encode(force_bytes(self.user.pk))
-        token = token_generator.make_token(self.user)
+        token = account_update_token_generator.make_token(self.user)
         response = self.client.get(reverse('user_update_account', args=[uid, token]))
 
         self.assertEqual(response.status_code, 200)

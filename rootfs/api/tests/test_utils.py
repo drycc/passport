@@ -41,6 +41,17 @@ class UtilsTestCase(TestCase):
         dt = timestamp2datetime(0)
         self.assertEqual(dt.year, 1970)
 
+    def test_account_tokens_are_invalidated_by_password_change(self):
+        from api.utils import activation_token_generator, account_update_token_generator
+
+        generators = (activation_token_generator, account_update_token_generator)
+        tokens = [generator.make_token(self.user) for generator in generators]
+        self.user.set_password('new-password123')
+        self.user.save()
+
+        for generator, token in zip(generators, tokens):
+            self.assertFalse(generator.check_token(self.user, token))
+
     def test_get_local_host(self):
         request = self.factory.get('/user/info', secure=True, HTTP_HOST='example.com')
         self.assertEqual(get_local_host(request), 'https://example.com')

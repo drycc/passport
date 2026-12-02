@@ -44,11 +44,17 @@ def login_required(
 
 
 class TokenGenerator(PasswordResetTokenGenerator):
+    def __init__(self, purpose):
+        super().__init__()
+        self.purpose = purpose
+
     def _make_hash_value(self, user, timestamp):
-        return f"{user.pk}{timestamp}{user.is_active}"
+        hash_value = super()._make_hash_value(user, timestamp)
+        return f"{hash_value}{self.purpose}"
 
 
-token_generator = TokenGenerator()
+activation_token_generator = TokenGenerator('activation')
+account_update_token_generator = TokenGenerator('account_update')
 
 
 def get_local_host(request):
@@ -114,7 +120,7 @@ def send_activation_email(request, user):
             'user': user,
             'domain': domain,
             'uid': urlsafe_base64_encode(force_bytes(user.pk)),
-            'token': token_generator.make_token(user),
+            'token': activation_token_generator.make_token(user),
         })
     user.email_user(mail_subject, message, fail_silently=True)
 

@@ -29,7 +29,7 @@ from api.permissions import HasOAuthScope
 from api import serializers
 from api.exceptions import ServiceUnavailable, DryccException
 from api.models import Message, MessagePreference
-from api.utils import get_local_host, get_user_socials, token_generator
+from api.utils import account_update_token_generator, get_local_host, get_user_socials
 
 
 User = get_user_model()
@@ -237,7 +237,7 @@ class UserDetailView(NormalUserViewSet):
             user = self.get_object()
             mail_subject = 'Update your account.'
             uid = urlsafe_base64_encode(force_bytes(user.pk))
-            token = token_generator.make_token(user)
+            token = account_update_token_generator.make_token(user)
             message = render_to_string(
                 self.email_template_name,
                 {

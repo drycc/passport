@@ -15,7 +15,12 @@ from social_django.models import UserSocialAuth
 
 from api import serializers
 from api.forms import AuthenticationForm, RegistrationForm
-from api.utils import get_oauth_callback, send_activation_email, token_generator
+from api.utils import (
+    account_update_token_generator,
+    activation_token_generator,
+    get_oauth_callback,
+    send_activation_email,
+)
 
 
 User = get_user_model()
@@ -68,7 +73,11 @@ class ActivateAccount(View):
             user = User.objects.get(pk=uid)
         except (TypeError, ValueError, OverflowError, User.DoesNotExist):
             user = None
-        if user is not None and token_generator.check_token(user, token):
+        if (
+            user is not None
+            and not user.is_active
+            and activation_token_generator.check_token(user, token)
+        ):
             user.is_active = True
             user.save()
             login(request, user, backend='django.contrib.auth.backends.ModelBackend')
@@ -216,7 +225,7 @@ class UpdateAccount(View):
 
     def get(self, request, uidb64, token, *args, **kwargs):
         user = get_object_or_404(User, pk=force_str(urlsafe_base64_decode(uidb64)))
-        if user is not None and token_generator.check_token(user, token):
+        if user is not None and account_update_token_generator.check_token(user, token):
             cache_key = "user:serializer:%s" % user.pk
             from django.core.cache import cache
             data = cache.get(cache_key, None)
