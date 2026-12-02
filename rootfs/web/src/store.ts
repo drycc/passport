@@ -5,6 +5,7 @@ export const globalState = reactive({
     dashboardUrl: '/',
     contactSupportUrl: 'https://community.drycc.cc/',
     settingsLoaded: false,
+    unreadCount: 0,
     // Bumped whenever the user's message read-state changes (e.g. mark-all-read,
     // mark single message as read). Components that display messages should
     // watch this value and refresh their local state.

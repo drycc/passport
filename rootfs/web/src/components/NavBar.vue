@@ -85,14 +85,17 @@ defineProps<{
 const recentMessages = ref<any[]>([])
 const loading = ref(false)
 
-const unreadCount = computed(() => recentMessages.value.filter(m => !m.isRead).length)
+const unreadCount = computed(() => globalState.unreadCount)
 
 const fetchRecentMessages = async () => {
     loading.value = true
     try {
-        const res = await getMessages('all', 5, 0)
-        const payload = dealMessages(res)
-        recentMessages.value = payload.results
+        const [unreadRes, recentRes] = await Promise.all([
+            getMessages('all', 1, 0, false),
+            getMessages('all', 5, 0),
+        ])
+        globalState.unreadCount = dealMessages(unreadRes).count
+        recentMessages.value = dealMessages(recentRes).results
     } catch (e) {
         console.error('Failed to fetch recent messages', e)
     } finally {
