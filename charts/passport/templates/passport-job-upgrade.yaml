@@ -51,7 +51,7 @@ spec:
             secretKeyRef:
               name: passport-creds
               key: admin-username
-        - name: DJANGO_SUPERUSER_PASSWORD
+        - name: ADMIN_PASSWORD
           valueFrom:
             secretKeyRef:
               name: passport-creds

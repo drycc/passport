@@ -4,7 +4,7 @@
 
 **Goal:** Eliminate the Passport Helm chart's `admin`/`admin` default superuser credential risk: store admin credentials in the existing `passport-creds` Secret, default to a random password, stop exposing the password as plaintext env in every pod, stop passing it on argv, and support safe rotation for existing deployments.
 
-**Architecture:** Reuse the chart's established `common.secrets.lookup` + `randAlphaNum` pattern (already used for `django-secret-key` and OAuth application secrets) for `admin-username`/`admin-password`/`admin-email` keys. Move `ADMIN_*` out of the shared `passport.envs` helper into the upgrade job only, via `secretKeyRef`. Change `createadminuser` to read `DJANGO_SUPERUSER_PASSWORD` from the environment and add an explicit `--rotate-password` flag.
+**Architecture:** Reuse the chart's established `common.secrets.lookup` + `randAlphaNum` pattern (already used for `django-secret-key` and OAuth application secrets) for `admin-username`/`admin-password`/`admin-email` keys. Move `ADMIN_*` out of the shared `passport.envs` helper into the upgrade job only, via `secretKeyRef`. Change `createadminuser` to read `ADMIN_PASSWORD` from the environment and add an explicit `--rotate-password` flag.
 
 **Tech Stack:** Helm 3/4 (dependency `common` ~1.1.6 from `oci://registry.drycc.cc/drycc/charts`), Django management command, unittest.
 
@@ -36,17 +36,17 @@
 - Modify: `rootfs/api/management/commands/createadminuser.py`
 
 **Interfaces:**
-- Produces: `createadminuser` takes its password only from `DJANGO_SUPERUSER_PASSWORD`; new `--rotate-password` store_true flag; existing user without rotation → prints `That username is already created` and returns; existing user with rotation and a password → `set_password` + save; rotation with empty password → `CommandError`.
+- Produces: `createadminuser` takes its password only from `ADMIN_PASSWORD`; new `--rotate-password` store_true flag; existing user without rotation → prints `That username is already created` and returns; existing user with rotation and a password → `set_password` + save; rotation with empty password → `CommandError`.
 
 **Test style:** mirror `rootfs/api/tests/test_create_oauth2_application.py` — `call_command`, `StringIO` stdout capture, `mock.patch.dict(os.environ, {...})`.
 
 - [ ] **Step 1: Write failing tests** in `rootfs/api/tests/test_createadminuser.py`:
-  - `test_creates_superuser_with_password_from_environment` — env `DJANGO_SUPERUSER_PASSWORD='bootstrap-pass-123'`; after the call the user exists, `is_superuser`, `check_password('bootstrap-pass-123')` true.
+  - `test_creates_superuser_with_password_from_environment` — env `ADMIN_PASSWORD='bootstrap-pass-123'`; after the call the user exists, `is_superuser`, `check_password('bootstrap-pass-123')` true.
   - `test_skips_existing_user_without_rotation` — existing user with old password; new env password set; stdout contains `That username is already created`; old password still valid, new one invalid.
   - `test_rotates_password_when_requested` — existing user; new env password; `--rotate-password`; new password valid, old invalid.
   - `test_rotation_requires_password` — existing user; env password empty; `--rotate-password` raises `CommandError`.
 - [ ] **Step 2: Verify RED** — run `manage.py test api.tests.test_createadminuser -v 2 --settings=passport_sqlite_test_settings`; expect the two `--rotate-password` tests to fail (unknown argument) while the two behavior-preservation tests pass.
-- [ ] **Step 3: Implement** — drop `--password` from argparse; read `os.environ.get("DJANGO_SUPERUSER_PASSWORD")`; branches exactly as in Interfaces.
+- [ ] **Step 3: Implement** — drop `--password` from argparse; read `os.environ.get("ADMIN_PASSWORD")`; branches exactly as in Interfaces.
 - [ ] **Step 4: Verify GREEN** — focused tests pass; then full `api` suite (baseline: 192 discovered, 191 pass + 1 intentional PostgreSQL-only skip).
 - [ ] **Step 5: Commit** `fix(auth): take admin password from environment and support rotation`
 
@@ -59,8 +59,8 @@
 - Modify: `charts/passport/values.yaml`
 
 **Interfaces:**
-- Consumes: Task 1 command behavior (`DJANGO_SUPERUSER_PASSWORD`, `--rotate-password`).
-- Produces: Secret keys `admin-username`/`admin-password`/`admin-email` using `common.secrets.lookup` with defaults `.Values.adminUsername | default "admin"`, `.Values.adminPassword | default (randAlphaNum 32)`, `.Values.adminEmail | default "admin@email.com"`; job-only env `ADMIN_USERNAME`, `DJANGO_SUPERUSER_PASSWORD`, `ADMIN_EMAIL` via `secretKeyRef` plus `ADMIN_ROTATE_PASSWORD` from new value `adminPasswordRotate` (default `false`); `passport.envs` no longer contains any `ADMIN_*`.
+- Consumes: Task 1 command behavior (`ADMIN_PASSWORD`, `--rotate-password`).
+- Produces: Secret keys `admin-username`/`admin-password`/`admin-email` using `common.secrets.lookup` with defaults `.Values.adminUsername | default "admin"`, `.Values.adminPassword | default (randAlphaNum 32)`, `.Values.adminEmail | default "admin@email.com"`; job-only env `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_EMAIL` via `secretKeyRef` plus `ADMIN_ROTATE_PASSWORD` from new value `adminPasswordRotate` (default `false`); `passport.envs` no longer contains any `ADMIN_*`.
 
 - [ ] **Step 1: RED render assertions** — script in `/tmp/opencode/` (not committed): `helm dependency build charts/passport`, `helm template`; on unmodified code assert the api/celery deployments contain plaintext `ADMIN_PASSWORD` (failure evidence captured).
 - [ ] **Step 2: Apply template/values changes** — `values.yaml`: `adminPassword: "admin"` → `""` (comment: empty = auto-generated random password), add `adminPasswordRotate: false`; Secret gains the three keys; job script condition becomes `[ "${ADMIN_USERNAME}" ] && [ "${ADMIN_EMAIL}" ]` with the rotate branch adding `--rotate-password`; env entries appended to the job's existing `passport.envs` include at the same list indentation (no duplicate `env:` key).

@@ -33,7 +33,7 @@ class CreateAdminUserTestCase(TestCase):
 
     def test_creates_superuser_with_password_from_environment(self):
         with mock.patch.dict(os.environ, {
-            'DJANGO_SUPERUSER_PASSWORD': BOOTSTRAP_PASSWORD,
+            'ADMIN_PASSWORD': BOOTSTRAP_PASSWORD,
         }):
             self._call('bootstrap-admin')
         user = User.objects.get(username='bootstrap-admin')
@@ -44,7 +44,7 @@ class CreateAdminUserTestCase(TestCase):
     def test_skips_existing_user_without_rotation(self):
         self._create_existing()
         with mock.patch.dict(os.environ, {
-            'DJANGO_SUPERUSER_PASSWORD': NEW_PASSWORD,
+            'ADMIN_PASSWORD': NEW_PASSWORD,
         }):
             output = self._call('existing-admin')
         self.assertIn('That username is already created', output)
@@ -55,7 +55,7 @@ class CreateAdminUserTestCase(TestCase):
     def test_rotates_password_when_requested(self):
         self._create_existing()
         with mock.patch.dict(os.environ, {
-            'DJANGO_SUPERUSER_PASSWORD': NEW_PASSWORD,
+            'ADMIN_PASSWORD': NEW_PASSWORD,
         }):
             self._call('existing-admin', rotate=True)
         user = User.objects.get(username='existing-admin')
@@ -63,27 +63,27 @@ class CreateAdminUserTestCase(TestCase):
         self.assertFalse(check_password(OLD_PASSWORD, user.password))
 
     def test_create_rejects_empty_password_noninteractive(self):
-        with mock.patch.dict(os.environ, {'DJANGO_SUPERUSER_PASSWORD': ''}):
+        with mock.patch.dict(os.environ, {'ADMIN_PASSWORD': ''}):
             with self.assertRaisesMessage(
-                    CommandError, 'DJANGO_SUPERUSER_PASSWORD'):
+                    CommandError, 'ADMIN_PASSWORD'):
                 self._call('empty-password-admin')
         self.assertFalse(
             User.objects.filter(username='empty-password-admin').exists())
 
     def test_create_requires_password_noninteractive(self):
         with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop('DJANGO_SUPERUSER_PASSWORD', None)
+            os.environ.pop('ADMIN_PASSWORD', None)
             with self.assertRaisesMessage(
-                    CommandError, 'DJANGO_SUPERUSER_PASSWORD'):
+                    CommandError, 'ADMIN_PASSWORD'):
                 self._call('no-password-admin')
         self.assertFalse(
             User.objects.filter(username='no-password-admin').exists())
 
     def test_rotation_requires_password(self):
         self._create_existing()
-        with mock.patch.dict(os.environ, {'DJANGO_SUPERUSER_PASSWORD': ''}):
+        with mock.patch.dict(os.environ, {'ADMIN_PASSWORD': ''}):
             with self.assertRaisesMessage(
-                    CommandError, 'DJANGO_SUPERUSER_PASSWORD'):
+                    CommandError, 'ADMIN_PASSWORD'):
                 self._call('existing-admin', rotate=True)
         user = User.objects.get(username='existing-admin')
         self.assertTrue(check_password(OLD_PASSWORD, user.password))

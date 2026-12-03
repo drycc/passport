@@ -28,6 +28,10 @@ portable path.
 To choose the initial password yourself, set `adminPassword` explicitly in
 your values before the first install.
 
+Creation does not depend on `adminPasswordRotate`: on a fresh install the
+upgrade job always creates the superuser with the Secret's password. The
+rotate flag only changes what happens when the admin **already exists**.
+
 The generated (or explicit) password is stable across upgrades: the chart
 looks up the existing Secret and never regenerates the value.
 
@@ -96,14 +100,13 @@ revert it.
 
 ## Operational notes
 
-- `ADMIN_USERNAME`, `ADMIN_EMAIL`, and the password (as
-  `DJANGO_SUPERUSER_PASSWORD`) are injected **only** into the upgrade job
-  via `secretKeyRef`. API and celery pods no longer carry admin credential
-  environment variables.
+- `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `ADMIN_EMAIL` are injected
+  **only** into the upgrade job via `secretKeyRef`. API and celery pods no
+  longer carry admin credential environment variables.
 - The password is read from the environment by the `createadminuser`
   management command; it is never passed as a command-line argument, so it
   does not appear in process listings.
 - `createadminuser` refuses to create a superuser non-interactively when
-  `DJANGO_SUPERUSER_PASSWORD` is missing or empty, and refuses rotation
-  without a password, so a misconfigured Secret cannot produce an
-  empty-password admin.
+  `ADMIN_PASSWORD` is missing or empty, and refuses rotation without a
+  password, so a misconfigured Secret cannot produce an empty-password
+  admin.
