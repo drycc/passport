@@ -1,6 +1,7 @@
 """
 Test cases for API views
 """
+import hashlib
 from datetime import timedelta
 from unittest.mock import patch
 from urllib.parse import urlencode
@@ -942,7 +943,8 @@ class TestServiceMessageViews(APITestCase):
 
     def test_service_message_create_rejects_expired_token(self):
         access_token = self._get_access_token()
-        AccessToken.objects.filter(token=access_token).update(
+        token_checksum = hashlib.sha256(access_token.encode('utf-8')).hexdigest()
+        AccessToken.objects.filter(token_checksum=token_checksum).update(
             expires=timezone.now() - timedelta(seconds=1)
         )
 
