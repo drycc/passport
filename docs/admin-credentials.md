@@ -17,9 +17,13 @@ kubectl get secret passport-creds -n <namespace> \
   -o jsonpath='{.data.admin-password}' | base64 -d; echo
 ```
 
-**Change the password on first login** at `/admin/`. The stored bootstrap
-password is only an initial credential; anyone who can read Secrets in the
-namespace can retrieve it, so do not keep using it.
+**Change the bootstrap password after the first login** — in the Passport
+web UI's account settings, or with the `changepassword` command shown
+below. Anyone who can read Secrets in the namespace can retrieve the
+bootstrap value, so do not keep using it. Note that the Django admin
+console at `/admin/` is only routed when `ADMIN_ENABLED=true`; it is
+disabled by default, so the web UI or the management command is the
+portable path.
 
 To choose the initial password yourself, set `adminPassword` explicitly in
 your values before the first install.
@@ -32,28 +36,63 @@ looks up the existing Secret and never regenerates the value.
 Installations created before this change may still use the old chart
 default `admin`/`admin`. The upgrade job never resets an existing user's
 password on its own ("That username is already created"), so **upgrading
-alone does not remove that risk**. Rotate the password once, either way:
+alone does not remove that risk**.
 
-- **Through the chart:** set an explicit new password and enable rotation,
-  then upgrade:
+Also note what the first upgrade of such an installation does to the
+Secret: it adds an `admin-password` key holding a freshly generated random
+value. **That value is not your live admin password** — the old password
+keeps working until you rotate. Rotate once, either way:
 
-  ```yaml
-  adminPassword: "<a-new-strong-password>"
-  adminPasswordRotate: true
-  ```
+### Rotation semantics (read before enabling)
 
-  After the upgrade job completes, set `adminPasswordRotate` back to
-  `false`. Rotation with an auto-generated (empty) `adminPassword` is a
-  no-op, because the chart looks up and reuses the password already stored
-  in the Secret; rotation therefore requires an explicit value.
+With `adminPasswordRotate: true`, the upgrade job resets the admin's
+database password **to the current value of the Secret's `admin-password`
+key on every upgrade while the flag stays true**. Consequences:
 
-- **Manually:** reset the password inside any Passport pod and optionally
-  clear the bootstrap values:
+- Any out-of-band password change (web UI, `changepassword`) is silently
+  reverted by the next upgrade while the flag is true.
+- With an empty `adminPassword`, rotation is **not** a no-op: it applies
+  whatever the Secret currently holds. On the first upgrade of a
+  pre-change installation that is a freshly generated random password,
+  retrievable with the `kubectl get secret` command above.
 
-  ```bash
-  kubectl exec -it -n <namespace> deploy/drycc-passport-api -- \
-    python /workspace/manage.py changepassword admin
-  ```
+Rotate as a single deliberate upgrade, then immediately set the flag back
+to `false`.
+
+### Option 1: through the chart
+
+```yaml
+adminPassword: "<a-new-strong-password>"
+adminPasswordRotate: true
+```
+
+Upgrade once, verify the new password works, then set
+`adminPasswordRotate: false` and upgrade again (or at least before any
+further upgrade). Be aware the password in values is visible through
+`helm get values` and Helm's release-metadata Secret.
+
+### Option 2: patch the Secret, then upgrade
+
+Keeps the new password out of Helm values and release metadata:
+
+```bash
+kubectl patch secret passport-creds -n <namespace> \
+  -p "{\"data\":{\"admin-password\":\"$(printf '%s' '<a-new-strong-password>' | base64)\"}}"
+```
+
+Then upgrade once with `adminPasswordRotate: true` (leave `adminPassword`
+empty) and set the flag back to `false` afterwards.
+
+### Option 3: manually, without any chart change
+
+```bash
+kubectl exec -it -n <namespace> deploy/drycc-passport-api -- \
+  python /workspace/manage.py changepassword admin
+```
+
+The password is changed immediately; no upgrade is needed. Leave
+`adminPasswordRotate` at its default `false` so later upgrades do not
+revert it.
 
 ## Operational notes
 
@@ -64,3 +103,7 @@ alone does not remove that risk**. Rotate the password once, either way:
 - The password is read from the environment by the `createadminuser`
   management command; it is never passed as a command-line argument, so it
   does not appear in process listings.
+- `createadminuser` refuses to create a superuser non-interactively when
+  `DJANGO_SUPERUSER_PASSWORD` is missing or empty, and refuses rotation
+  without a password, so a misconfigured Secret cannot produce an
+  empty-password admin.
