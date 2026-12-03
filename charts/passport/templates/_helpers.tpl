@@ -20,12 +20,6 @@ env:
   value: "api.settings.production"
 - name: VERSION
   value: {{ .Chart.AppVersion }}
-- name: ADMIN_USERNAME
-  value: {{ .Values.adminUsername | default "admin" | quote }}
-- name: ADMIN_PASSWORD
-  value: {{ .Values.adminPassword | default "admin" | quote }}
-- name: ADMIN_EMAIL
-  value: {{ .Values.adminEmail | default "admin@email.com" | quote }}
 - name: PLATFORM_DOMAIN
   value: {{ .Values.global.platformDomain }}
 - name: CERT_MANAGER_ENABLED

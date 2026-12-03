@@ -31,9 +31,9 @@ spec:
         - -ec
         - |
           python -u /workspace/manage.py migrate --noinput
-          if [ "${ADMIN_USERNAME}" ] && [ "${ADMIN_PASSWORD}" ] && [ "${ADMIN_EMAIL}" ]; then
+          if [ "${DJANGO_SUPERUSER_USERNAME}" ] && [ "${DJANGO_SUPERUSER_EMAIL}" ]; then
             echo "Create administrator"
-            python /workspace/manage.py createadminuser --username "${ADMIN_USERNAME}" --password "${ADMIN_PASSWORD}" --noinput --email "${ADMIN_EMAIL}"
+            python /workspace/manage.py createadminuser --noinput
           fi
           python /workspace/manage.py create_oauth2_application --path /etc/drycc/passport/init-applications.json
         {{- end }}
@@ -42,6 +42,21 @@ spec:
           {{- toYaml . | nindent 10 }}
         {{- end }}
         {{- include "passport.envs" . | indent 8 }}
+        - name: DJANGO_SUPERUSER_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: passport-creds
+              key: admin-username
+        - name: DJANGO_SUPERUSER_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: passport-creds
+              key: admin-password
+        - name: DJANGO_SUPERUSER_EMAIL
+          valueFrom:
+            secretKeyRef:
+              name: passport-creds
+              key: admin-email
         {{- include "passport.volumeMounts" . | indent 8 }}
       {{- include "passport.volumes" . | indent 6 }}
       restartPolicy: Never
