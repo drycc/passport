@@ -5,44 +5,26 @@ from django.core.management import CommandError
 
 
 class Command(createsuperuser.Command):
-    help = 'Create a superuser, reading the password from ADMIN_PASSWORD'
-
-    def add_arguments(self, parser):
-        super(Command, self).add_arguments(parser)
-        parser.add_argument(
-            '--rotate-password', action='store_true', default=False,
-            help='Reset the password of an existing user from '
-                 'ADMIN_PASSWORD.',
-        )
+    help = 'Create a superuser idempotently from the native ' \
+           'DJANGO_SUPERUSER_USERNAME/EMAIL/PASSWORD environment'
 
     def handle(self, *args, **options):
-        username = options.get('username')
-        database = options.get('database')
-        rotate = options.get('rotate_password')
-        interactive = options.get('interactive')
-        password = os.environ.get('ADMIN_PASSWORD') or None
-        user = self.UserModel._default_manager.db_manager(database).\
-            filter(username=username)
-        if user:
-            if not rotate:
+        # Mirror the parent command's username fallback so the idempotency
+        # check works for both --username and DJANGO_SUPERUSER_USERNAME.
+        username = options.get('username') or os.environ.get(
+            'DJANGO_SUPERUSER_' + self.UserModel.USERNAME_FIELD.upper())
+        if username:
+            user = self.UserModel._default_manager.db_manager(
+                options.get('database')).filter(username=username)
+            if user:
                 self.stdout.write('That username is already created')
                 return
-            if not password:
-                raise CommandError(
-                    'ADMIN_PASSWORD is required when rotating a password')
-            existing = user.get()
-            existing.set_password(password)
-            existing.save()
-            self.stdout.write('Password rotated for %s' % username)
-            return
-        if not password and not interactive:
+        # The parent consumes DJANGO_SUPERUSER_PASSWORD verbatim whenever
+        # the key is present, including an empty string, and silently falls
+        # back to an unusable password when it is absent. Refuse both.
+        if not options.get('interactive') and \
+                not os.environ.get('DJANGO_SUPERUSER_PASSWORD'):
             raise CommandError(
-                'ADMIN_PASSWORD is required when creating a superuser '
-                'non-interactively')
+                'DJANGO_SUPERUSER_PASSWORD is required when creating a '
+                'superuser non-interactively')
         super(Command, self).handle(*args, **options)
-
-        if password and not interactive:
-            user = self.UserModel._default_manager.db_manager(database).\
-                get(username=username)
-            user.set_password(password)
-            user.save()

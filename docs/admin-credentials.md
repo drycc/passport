@@ -1,7 +1,7 @@
 # Passport Admin Credentials
 
 How the Django superuser is bootstrapped by the Helm chart, and how to
-rotate its password safely.
+change its password.
 
 ## Fresh installations
 
@@ -28,85 +28,47 @@ portable path.
 To choose the initial password yourself, set `adminPassword` explicitly in
 your values before the first install.
 
-Creation does not depend on `adminPasswordRotate`: on a fresh install the
-upgrade job always creates the superuser with the Secret's password. The
-rotate flag only changes what happens when the admin **already exists**.
-
 The generated (or explicit) password is stable across upgrades: the chart
 looks up the existing Secret and never regenerates the value.
 
-## Existing deployments must rotate once
+## Changing the password of an existing admin
+
+Upgrades never touch an existing admin's password — the upgrade job skips
+creation when the user already exists ("That username is already
+created"). There is deliberately no chart-driven rotation; the password is
+owned by the administrator:
+
+- **Web UI:** log in as the admin and change the password in account
+  settings.
+- **Management command:**
+
+  ```bash
+  kubectl exec -it -n <namespace> deploy/drycc-passport-api -- \
+    python /workspace/manage.py changepassword admin
+  ```
+
+### Existing deployments that used the old default
 
 Installations created before this change may still use the old chart
-default `admin`/`admin`. The upgrade job never resets an existing user's
-password on its own ("That username is already created"), so **upgrading
-alone does not remove that risk**.
+default `admin`/`admin`. Upgrading alone does not remove that risk, so
+change the password once using either method above.
 
-Also note what the first upgrade of such an installation does to the
-Secret: it adds an `admin-password` key holding a freshly generated random
-value. **That value is not your live admin password** — the old password
-keeps working until you rotate. Rotate once, either way:
-
-### Rotation semantics (read before enabling)
-
-With `adminPasswordRotate: true`, the upgrade job resets the admin's
-database password **to the current value of the Secret's `admin-password`
-key on every upgrade while the flag stays true**. Consequences:
-
-- Any out-of-band password change (web UI, `changepassword`) is silently
-  reverted by the next upgrade while the flag is true.
-- With an empty `adminPassword`, rotation is **not** a no-op: it applies
-  whatever the Secret currently holds. On the first upgrade of a
-  pre-change installation that is a freshly generated random password,
-  retrievable with the `kubectl get secret` command above.
-
-Rotate as a single deliberate upgrade, then immediately set the flag back
-to `false`.
-
-### Option 1: through the chart
-
-```yaml
-adminPassword: "<a-new-strong-password>"
-adminPasswordRotate: true
-```
-
-Upgrade once, verify the new password works, then set
-`adminPasswordRotate: false` and upgrade again (or at least before any
-further upgrade). Be aware the password in values is visible through
-`helm get values` and Helm's release-metadata Secret.
-
-### Option 2: patch the Secret, then upgrade
-
-Keeps the new password out of Helm values and release metadata:
-
-```bash
-kubectl patch secret passport-creds -n <namespace> \
-  -p "{\"data\":{\"admin-password\":\"$(printf '%s' '<a-new-strong-password>' | base64)\"}}"
-```
-
-Then upgrade once with `adminPasswordRotate: true` (leave `adminPassword`
-empty) and set the flag back to `false` afterwards.
-
-### Option 3: manually, without any chart change
-
-```bash
-kubectl exec -it -n <namespace> deploy/drycc-passport-api -- \
-  python /workspace/manage.py changepassword admin
-```
-
-The password is changed immediately; no upgrade is needed. Leave
-`adminPasswordRotate` at its default `false` so later upgrades do not
-revert it.
+On the first upgrade of such an installation the Secret gains an
+`admin-password` key holding a freshly generated random value. **That
+value is not your live admin password** — it is only ever used when the
+admin is first created, and it is never applied to the existing user. The
+old password keeps working until you change it.
 
 ## Operational notes
 
-- `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `ADMIN_EMAIL` are injected
-  **only** into the upgrade job via `secretKeyRef`. API and celery pods no
-  longer carry admin credential environment variables.
-- The password is read from the environment by the `createadminuser`
-  management command; it is never passed as a command-line argument, so it
-  does not appear in process listings.
-- `createadminuser` refuses to create a superuser non-interactively when
-  `ADMIN_PASSWORD` is missing or empty, and refuses rotation without a
-  password, so a misconfigured Secret cannot produce an empty-password
-  admin.
+- The job consumes Django's native `DJANGO_SUPERUSER_USERNAME`,
+  `DJANGO_SUPERUSER_PASSWORD`, and `DJANGO_SUPERUSER_EMAIL` variables,
+  injected **only** into the upgrade job via `secretKeyRef`. API and celery
+  pods no longer carry admin credential environment variables.
+- The password never appears as a command-line argument, so it does not
+  show up in process listings.
+- The `createadminuser` wrapper only adds idempotency (skip when the user
+  exists) and refuses non-interactive creation with a missing or empty
+  `DJANGO_SUPERUSER_PASSWORD`, so a misconfigured Secret cannot produce an
+  empty-password admin. Interactive runs behave exactly like stock
+  `createsuperuser`.

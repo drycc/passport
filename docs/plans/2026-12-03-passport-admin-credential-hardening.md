@@ -81,3 +81,13 @@
 - [ ] **Step 1: Full local verification** — Django `api` suite, flake8 via the repository's style entry, the three `helm template` assertion groups.
 - [ ] **Step 2: Push and create the PR** against `origin/main`; body includes the risk description, old-vs-new behavior, and the migration guidance.
 - [ ] **Step 3: Confirm Woodpecker green** — watch and report; do not merge.
+
+## Amendment — post-review simplification (user-directed)
+
+Final design supersedes Tasks 1–3 interface details:
+
+1. **All-native environment**: the job uses Django's native `DJANGO_SUPERUSER_USERNAME` / `DJANGO_SUPERUSER_PASSWORD` / `DJANGO_SUPERUSER_EMAIL` (all three are supported by upstream `createsuperuser` in non-interactive mode). No `ADMIN_*` variables remain anywhere.
+2. **No rotation feature**: `--rotate-password`, `ADMIN_ROTATE_PASSWORD`, and `adminPasswordRotate` are removed. Password changes are administrator-owned (web UI account settings or `manage.py changepassword`). The wrapper keeps only idempotent skip-if-exists and the empty/absent-password refusal.
+3. `createadminuser` takes no custom arguments; the job calls `createadminuser --noinput` and lets the native env supply everything.
+
+Rationale: less custom surface to maintain and document; the early-return wrapper remains necessary because upstream fails on duplicate usernames and the job runs on every upgrade.
