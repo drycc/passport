@@ -93,6 +93,21 @@ class CreateOauth2ApplicationTestCase(TestCase):
         self.assertEqual(app.client_id, 'gf-key')
         self.assertTrue(check_password('gf-secret', app.client_secret))
 
+    def test_omitted_scopes_persist_default(self):
+        item = self._m2m_app()
+        del item['allowed_scopes']
+
+        self._run([item])
+
+        app = Application.objects.get(name='builder')
+        self.assertEqual(app.allowed_scopes, 'openid email profile')
+
+    def test_blank_scopes_persist_default(self):
+        self._run([self._m2m_app(allowed_scopes='')])
+
+        app = Application.objects.get(name='builder')
+        self.assertEqual(app.allowed_scopes, 'openid email profile')
+
     def test_falls_back_to_random_when_no_mount_and_no_init_value(self):
         self._run([self._m2m_app()])
 
@@ -100,6 +115,28 @@ class CreateOauth2ApplicationTestCase(TestCase):
         self.assertEqual(len(app.client_id), 40)
         self.assertNotEqual(app.client_id, '')
         self.assertNotEqual(app.client_secret, '')
+
+    def test_fallback_credentials_are_nonempty_at_configured_lengths(self):
+        command = cmd_module.Command()
+
+        client_id = command._get_creds(self._m2m_app(), 'key', 40)
+        client_secret = command._get_creds(self._m2m_app(), 'secret', 60)
+
+        self.assertTrue(client_id)
+        self.assertEqual(len(client_id), 40)
+        self.assertTrue(client_secret)
+        self.assertEqual(len(client_secret), 60)
+
+    def test_fallback_credentials_use_cryptographically_secure_randomness(self):
+        command = cmd_module.Command()
+
+        with mock.patch(
+            'secrets.choice', side_effect=lambda alphabet: alphabet[0],
+        ) as secure_choice:
+            client_id = command._get_creds(self._m2m_app(), 'key', 40)
+
+        self.assertEqual(secure_choice.call_count, 40)
+        self.assertEqual(client_id, 'a' * 40)
 
     def test_init_config_value_takes_precedence_over_mount(self):
         self._write_secret_file('builder', 'key', 'mount-key')

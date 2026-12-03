@@ -71,7 +71,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { Inbox } from "lucide-vue-next";
 import NavMenu from "./NavMenu.vue";
 import UserMenu from "./UserMenu.vue";
@@ -84,19 +84,25 @@ defineProps<{
 
 const recentMessages = ref<any[]>([])
 const loading = ref(false)
+let latestRequestId = 0
 
-const unreadCount = computed(() => recentMessages.value.filter(m => !m.isRead).length)
+const unreadCount = computed(() => globalState.unreadCount)
 
 const fetchRecentMessages = async () => {
+    const requestId = ++latestRequestId
     loading.value = true
     try {
-        const res = await getMessages('all', 5, 0)
-        const payload = dealMessages(res)
-        recentMessages.value = payload.results
+        const [unreadRes, recentRes] = await Promise.all([
+            getMessages('all', 1, 0, false),
+            getMessages('all', 5, 0),
+        ])
+        if (requestId !== latestRequestId) return
+        globalState.unreadCount = dealMessages(unreadRes).count
+        recentMessages.value = dealMessages(recentRes).results
     } catch (e) {
         console.error('Failed to fetch recent messages', e)
     } finally {
-        loading.value = false
+        if (requestId === latestRequestId) loading.value = false
     }
 }
 
@@ -112,6 +118,10 @@ const handleMarkAllRead = async () => {
 
 onMounted(() => {
     fetchRecentMessages()
+})
+
+onUnmounted(() => {
+    latestRequestId += 1
 })
 
 // Refresh when other components signal that message read-state changed.

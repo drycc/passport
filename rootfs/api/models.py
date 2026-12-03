@@ -5,6 +5,9 @@ from oauth2_provider.models import AbstractApplication
 from .validators import UsernameValidator
 
 
+DEFAULT_ALLOWED_SCOPES = 'openid email profile'
+
+
 class User(AbstractUser):
     username_validator = UsernameValidator()
     email = models.EmailField(_('email address'), unique=True)
@@ -15,7 +18,7 @@ class Application(AbstractApplication):
     GRANT_TYPES = AbstractApplication.GRANT_TYPES + (
         (GRANT_INTERNAL, _("Internal")),
     )
-    allowed_scopes = models.TextField(blank=True, default="")
+    allowed_scopes = models.TextField(blank=True, default=DEFAULT_ALLOWED_SCOPES)
 
     def allows_grant_type(self, *grant_types):
         if self.authorization_grant_type == self.GRANT_INTERNAL:

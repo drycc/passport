@@ -2,7 +2,9 @@ from django.conf import settings
 from django.core.cache import cache
 from django.contrib import auth
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError, connection, Error
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError, connection, Error, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
@@ -13,23 +15,24 @@ from django.urls import reverse_lazy
 from django.views.generic import View
 
 from rest_framework import status, viewsets
-from rest_framework.exceptions import AuthenticationFailed, ValidationError
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import GenericViewSet
 from rest_framework.decorators import action
-from rest_framework.mixins import ListModelMixin, DestroyModelMixin
+from rest_framework.mixins import CreateModelMixin, ListModelMixin, DestroyModelMixin
 
+from oauth2_provider.contrib.rest_framework import IsAuthenticatedOrTokenHasScope, TokenHasScope
 from oauth2_provider.models import AccessToken
 from social_django.models import UserSocialAuth
-
-from api.permissions import HasOAuthScope
 
 from api import serializers
 from api.exceptions import ServiceUnavailable, DryccException
 from api.models import Message, MessagePreference
-from api.utils import get_local_host, get_user_socials, token_generator
+from api.utils import (
+    account_update_token_generator, get_local_host, get_user_socials, validate_reserved_names
+)
 
 
 User = get_user_model()
@@ -164,6 +167,36 @@ class UserMessageViewSet(NormalUserViewSet):
 class OAuthCreateUserView(APIView):
     permission_classes = (AllowAny, )
 
+    @staticmethod
+    def _validate_oauth_user(username, email, password):
+        username = User.normalize_username(username)
+        user = User(username=username, email=email)
+        user.set_password(password)
+        validate_reserved_names(user.username)
+        try:
+            user.full_clean()
+            validate_password(password, user)
+        except DjangoValidationError as exc:
+            raise ValidationError(exc.messages) from exc
+        return user
+
+    @staticmethod
+    def _save_oauth_user(user, provider, uid, extra_data):
+        try:
+            with transaction.atomic():
+                try:
+                    user.save()
+                except IntegrityError as exc:
+                    raise ValidationError('username is already taken') from exc
+                UserSocialAuth.objects.create(
+                    user=user,
+                    provider=provider,
+                    uid=uid,
+                    extra_data=extra_data,
+                )
+        except IntegrityError as exc:
+            raise ValidationError('identity could not be linked') from exc
+
     def _create_oauth_user(self, request, username, password):
         pending = request.session.get('oauth_pending')
         if not pending:
@@ -179,6 +212,7 @@ class OAuthCreateUserView(APIView):
         email = pending.get('email')
         if not email:
             raise ValidationError('email is missing from oauth provider')
+        email = User.objects.normalize_email(email)
         if User.objects.filter(email=email).exists():
             raise ValidationError('email is already registered')
 
@@ -195,17 +229,8 @@ class OAuthCreateUserView(APIView):
             request.session.pop('oauth_pending', None)
             raise ValidationError('identity is already linked to another account')
 
-        try:
-            user = User.objects.create_user(username=username, email=email, password=password)
-        except IntegrityError:
-            raise ValidationError('username is already taken')
-
-        UserSocialAuth.objects.create(
-            user=user,
-            provider=provider,
-            uid=uid,
-            extra_data=extra_data,
-        )
+        user = self._validate_oauth_user(username, email, password)
+        self._save_oauth_user(user, provider, uid, extra_data)
 
         auth.login(request, user, backend='django.contrib.auth.backends.ModelBackend')
         request.session.pop('oauth_pending', None)
@@ -220,6 +245,7 @@ class OAuthCreateUserView(APIView):
 
 class UserDetailView(NormalUserViewSet):
     serializer_class = serializers.UserSerializer
+    permission_classes = [IsAuthenticatedOrTokenHasScope]
     required_scopes = ['openid']
     email_template_name = 'user/account_update_email.html'
 
@@ -237,7 +263,7 @@ class UserDetailView(NormalUserViewSet):
             user = self.get_object()
             mail_subject = 'Update your account.'
             uid = urlsafe_base64_encode(force_bytes(user.pk))
-            token = token_generator.make_token(user)
+            token = account_update_token_generator.make_token(user)
             message = render_to_string(
                 self.email_template_name,
                 {
@@ -250,13 +276,14 @@ class UserDetailView(NormalUserViewSet):
             cache_key = "user:serializer:%s" % user.pk
             cache.set(cache_key, request.data, 60 * 30)
             user.email_user(mail_subject, message, fail_silently=True)
-        else:
-            user_serializer.save()
+            return Response(status=status.HTTP_202_ACCEPTED)
+        user_serializer.save()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class UserEmailView(NormalUserViewSet):
     serializer_class = serializers.UserEmailSerializer
+    permission_classes = [IsAuthenticatedOrTokenHasScope]
     required_scopes = ['openid']
 
     def get_object(self):
@@ -287,7 +314,7 @@ class UserAccountPasswordView(APIView):
         if len(request.data.get('new_password')) < 8:
             raise DryccException("password must be 8 or more characters. ")
         if not request.user.check_password(request.data['password']):
-            raise AuthenticationFailed('Current password does not match')
+            raise DryccException('Current password does not match')
         request.user.set_password(request.data['new_password'])
         request.user.save()
         auth.logout(request)
@@ -317,10 +344,7 @@ class UserMessagePreferenceViewSet(NormalUserViewSet):
         return Response(serializer.data)
 
 
-class ServiceMessageViewSet(viewsets.ModelViewSet):
+class ServiceMessageViewSet(CreateModelMixin, GenericViewSet):
     serializer_class = serializers.ServiceMessageSerializer
-    permission_classes = [HasOAuthScope]
-    required_oauth_scopes = ['passport:message']
-
-    def get_queryset(self):
-        return Message.objects.all().order_by('-created_at')
+    permission_classes = [TokenHasScope]
+    required_scopes = ['passport:message']

@@ -25,18 +25,22 @@
                     <table class="w-full text-left text-sm text-slate-600">
                         <thead class="bg-slate-50/50 border-b border-slate-200 text-slate-500 text-xs tracking-wider font-medium">
                             <tr>
+                                <th class="px-6 py-4">ID</th>
                                 <th class="px-6 py-4">Application</th>
-                                <th class="px-6 py-4">Token</th>
+                                <th class="px-6 py-4">Scope</th>
                                 <th class="px-6 py-4">Created</th>
+                                <th class="px-6 py-4">Updated</th>
                                 <th class="px-6 py-4">Expires</th>
                                 <th class="px-6 py-4 text-right w-16"></th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100">
                             <tr v-for="(token, index) in tokens" :key="index" class="hover:bg-primary-50 transition-colors">
+                                <td class="px-6 py-4 font-mono text-xs text-slate-500">{{ token.id }}</td>
                                 <td class="px-6 py-4 font-medium text-slate-800">{{ token.application }}</td>
-                                <td class="px-6 py-4 font-mono text-xs text-slate-500 break-all">{{ token.token }}</td>
+                                <td class="px-6 py-4">{{ token.scope }}</td>
                                 <td class="px-6 py-4 whitespace-nowrap">{{ token.created }}</td>
+                                <td class="px-6 py-4 whitespace-nowrap">{{ token.updated }}</td>
                                 <td class="px-6 py-4 whitespace-nowrap">{{ token.expires }}</td>
                                 <td class="px-6 py-4 text-right whitespace-nowrap">
                                   <button @click="showDelete(index)" class="text-slate-400 hover:text-red-600 hover:bg-red-50 p-2 rounded-md transition-colors" title="Delete token">
@@ -45,7 +49,7 @@
                                 </td>
                             </tr>
                             <tr v-if="!tokens || tokens.length === 0">
-                                <td colspan="5" class="px-6 py-16">
+                                <td colspan="7" class="px-6 py-16">
                                     <div class="flex flex-col items-center justify-center text-center">
                                         <div class="w-16 h-16 bg-slate-50 border border-slate-100 rounded-full flex items-center justify-center mb-4">
                                             <div class="w-10 h-10 border border-slate-200 bg-white rounded-full flex items-center justify-center shadow-sm">

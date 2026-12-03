@@ -2,13 +2,15 @@
 Helper functions used by the Drycc Passport server.
 """
 import re
+import socket
 import logging
 import datetime
+import ipaddress
 
 import requests
 from django.conf import settings
 
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from django.utils.html import strip_tags
 from django.utils.encoding import force_bytes
@@ -44,11 +46,17 @@ def login_required(
 
 
 class TokenGenerator(PasswordResetTokenGenerator):
+    def __init__(self, purpose):
+        super().__init__()
+        self.purpose = purpose
+
     def _make_hash_value(self, user, timestamp):
-        return f"{user.pk}{timestamp}{user.is_active}"
+        hash_value = super()._make_hash_value(user, timestamp)
+        return f"{hash_value}{self.purpose}"
 
 
-token_generator = TokenGenerator()
+activation_token_generator = TokenGenerator('activation')
+account_update_token_generator = TokenGenerator('account_update')
 
 
 def get_local_host(request):
@@ -114,7 +122,7 @@ def send_activation_email(request, user):
             'user': user,
             'domain': domain,
             'uid': urlsafe_base64_encode(force_bytes(user.pk)),
-            'token': token_generator.make_token(user),
+            'token': activation_token_generator.make_token(user),
         })
     user.email_user(mail_subject, message, fail_silently=True)
 
@@ -158,10 +166,42 @@ def send_email_notification(message) -> None:
     logger.info("Email notification sent to %s for message %s", message.user.email, message.id)
 
 
+def validate_webhook_url(value: str) -> str:
+    """Validate that a webhook URL can only target public HTTP(S) addresses."""
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except (TypeError, ValueError):
+        raise ValidationError('Invalid webhook URL.') from None
+
+    if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+        raise ValidationError('Webhook URL must use HTTP(S) and include a host.')
+    if parsed.username is not None or parsed.password is not None:
+        raise ValidationError('Webhook URL must not include credentials.')
+
+    try:
+        addresses = socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)
+    except (socket.gaierror, UnicodeError):
+        raise ValidationError('Webhook URL host could not be resolved.') from None
+
+    if not addresses:
+        raise ValidationError('Webhook URL host could not be resolved.')
+    for address in addresses:
+        try:
+            ip = ipaddress.ip_address(address[4][0])
+        except (IndexError, TypeError, ValueError):
+            raise ValidationError('Webhook URL host returned an invalid address.') from None
+        if not ip.is_global:
+            raise ValidationError('Webhook URL must resolve only to public addresses.')
+
+    return value
+
+
 def send_webhook_notification(message, webhook_url) -> None:
     """Send a webhook notification for a message."""
     if not webhook_url:
         return
+    webhook_url = validate_webhook_url(webhook_url)
     payload = {
         'id': str(message.id),
         'category': message.category,
@@ -175,14 +215,23 @@ def send_webhook_notification(message, webhook_url) -> None:
             'email': message.user.email,
         },
     }
-    response = requests.post(
-        webhook_url,
-        json=payload,
-        headers={'Content-Type': 'application/json'},
-        timeout=10,
-    )
+    with requests.Session() as session:
+        session.trust_env = False
+        response = session.post(
+            webhook_url,
+            json=payload,
+            headers={'Content-Type': 'application/json'},
+            timeout=10,
+            allow_redirects=False,
+        )
+    if 300 <= response.status_code < 400:
+        raise requests.HTTPError('Webhook redirect responses are not allowed', response=response)
     response.raise_for_status()
-    logger.info("Webhook notification sent for message %s to %s", message.id, webhook_url)
+    logger.info(
+        "Webhook notification sent for message %s to %s",
+        message.id,
+        urlsplit(webhook_url).hostname,
+    )
 
 
 if __name__ == "__main__":

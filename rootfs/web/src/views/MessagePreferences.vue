@@ -24,9 +24,13 @@ const settings = ref({
 const isSaving = ref(false)
 const saved = ref(false)
 const loading = ref(false)
+const initialized = ref(false)
+const loadFailed = ref(false)
 
 const fetchPreferences = async () => {
     loading.value = true
+    initialized.value = false
+    loadFailed.value = false
     try {
         const res = await getMessagePreferences()
         const data = res.data
@@ -40,7 +44,9 @@ const fetchPreferences = async () => {
             notifyAlerts: data.notify_alert,
             notifyService: data.notify_service,
         }
+        initialized.value = true
     } catch (e) {
+        loadFailed.value = true
         console.error('Failed to fetch preferences', e)
     } finally {
         loading.value = false
@@ -52,6 +58,8 @@ onMounted(() => {
 })
 
 const savePreferences = async () => {
+    if (!initialized.value || loading.value || loadFailed.value) return
+
     isSaving.value = true
     saved.value = false
     try {
@@ -112,6 +120,7 @@ const savePreferences = async () => {
 
           <!-- Settings section -->
           <div class="px-8 md:px-12 pb-12 flex-1">
+              <fieldset :disabled="!initialized || loading || loadFailed" class="m-0 min-w-0 border-0 p-0">
               
               <!-- Delivery channels -->
               <h3 class="text-sm font-bold text-slate-800 uppercase tracking-wider mb-4 border-b border-slate-100 pb-2">Delivery Channels</h3>
@@ -273,12 +282,13 @@ const savePreferences = async () => {
                       </label>
                   </div>
               </div>
+              </fieldset>
 
               <!-- Save and submit section -->
               <div class="mt-12 pt-6 border-t border-slate-100 flex items-center gap-4">
                   <button 
                       @click="savePreferences" 
-                      :disabled="isSaving"
+                      :disabled="isSaving || loading || !initialized || loadFailed"
                       class="inline-flex flex-shrink-0 items-center justify-center w-36 py-2.5 bg-primary hover:bg-primary-600 disabled:opacity-70 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-lg shadow-sm transition-all focus:outline-none"
                   >
                       <span v-if="isSaving" class="flex items-center gap-2">

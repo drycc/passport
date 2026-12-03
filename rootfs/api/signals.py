@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.contrib.auth import get_user_model
@@ -12,4 +13,4 @@ def message_changed_handle(sender, instance, created, **kwargs):
     """Queue async notification dispatch when a new message is created."""
     if created:
         from api.tasks import send_notification
-        send_notification.delay(instance)
+        transaction.on_commit(lambda: send_notification.delay(instance.pk))

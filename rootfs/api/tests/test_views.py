@@ -1,11 +1,15 @@
 """
 Test cases for API views
 """
+from datetime import timedelta
 from unittest.mock import patch
+from urllib.parse import urlencode
 
-from django.test import TestCase, RequestFactory
+from django.test import TestCase, RequestFactory, override_settings
 from django.contrib.auth import get_user_model
-from django.urls import reverse
+from django.db import IntegrityError
+from django.urls import NoReverseMatch, reverse
+from django.utils import timezone
 from rest_framework.test import APITestCase
 from rest_framework import status
 from oauth2_provider.models import AccessToken
@@ -16,9 +20,19 @@ from api.views import (
     ReadinessCheckView, LivenessCheckView, ActivateAccount
 )
 from api.forms import RegistrationForm
-from api.models import Message, MessagePreference
+from api.models import Application, Message, MessagePreference
 
 User = get_user_model()
+
+
+def _create_bearer_credentials(user, token, scope):
+    AccessToken.objects.create(
+        user=user,
+        token=token,
+        expires=timezone.now() + timedelta(hours=1),
+        scope=scope,
+    )
+    return {'HTTP_AUTHORIZATION': f'Bearer {token}'}
 
 
 class TestReadinessCheckView(TestCase):
@@ -140,14 +154,35 @@ class TestActivateAccount(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, '/user/activate/fail/')
 
+    def test_activate_account_rejects_active_user_without_session(self):
+        from django.utils.http import urlsafe_base64_encode
+        from django.utils.encoding import force_bytes
+        from django.contrib.messages.storage.fallback import FallbackStorage
+        from api.utils import activation_token_generator
+
+        self.user.is_active = True
+        self.user.save()
+        uid = urlsafe_base64_encode(force_bytes(self.user.pk))
+        token = activation_token_generator.make_token(self.user)
+        request = self.factory.get(f'/activate/{uid}/{token}/')
+        request.session = self.client.session
+        messages = FallbackStorage(request)
+        setattr(request, '_messages', messages)
+
+        response = ActivateAccount.as_view()(request, uidb64=uid, token=token)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, '/user/activate/fail/')
+        self.assertNotIn('_auth_user_id', request.session)
+
     def test_activate_account_valid_token(self):
         from django.utils.http import urlsafe_base64_encode
         from django.utils.encoding import force_bytes
         from django.contrib.messages.storage.fallback import FallbackStorage
-        from api.utils import token_generator
+        from api.utils import activation_token_generator
 
         uid = urlsafe_base64_encode(force_bytes(self.user.pk))
-        token = token_generator.make_token(self.user)
+        token = activation_token_generator.make_token(self.user)
         request = self.factory.get(f'/activate/{uid}/{token}/')
         request.session = self.client.session
         messages = FallbackStorage(request)
@@ -170,7 +205,7 @@ class TestUserDetailView(APITestCase):
             email='test@example.com',
             password='testpass123'
         )
-        self.client.force_authenticate(user=self.user)
+        self.client.force_login(user=self.user)
 
     def test_get_user_detail(self):
         url = '/user/info'
@@ -178,16 +213,45 @@ class TestUserDetailView(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['username'], 'testuser')
 
+    def test_get_user_detail_with_openid_token(self):
+        self.client.logout()
+        credentials = _create_bearer_credentials(
+            self.user, 'detail-openid-get-token', 'openid'
+        )
+
+        response = self.client.get('/user/info', **credentials)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['username'], 'testuser')
+
+    def test_get_user_detail_rejects_profile_only_token(self):
+        self.client.logout()
+        credentials = _create_bearer_credentials(
+            self.user, 'detail-profile-get-token', 'profile'
+        )
+
+        response = self.client.get('/user/info', **credentials)
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
     @patch('api.views.api.settings.EMAIL_HOST', 'smtp.example.com')
     @patch('api.views.api.render_to_string', return_value='mail-body')
     def test_update_user_detail_sends_confirmation_email_and_caches_data(self, _mock_render):
         url = '/user/info'
         response = self.client.put(url, {'first_name': 'Updated'})
 
-        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
         self.user.refresh_from_db()
         self.assertEqual(self.user.first_name, '')
         self.assertEqual(cache.get(f'user:serializer:{self.user.pk}'), {'first_name': 'Updated'})
+
+    @patch('api.views.api.settings.EMAIL_HOST', '')
+    def test_update_user_detail_saves_immediately_without_smtp(self):
+        response = self.client.put('/user/info', {'first_name': 'Updated'})
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'Updated')
 
     def test_update_user_detail_fails_validation(self):
         url = '/user/info'
@@ -195,6 +259,73 @@ class TestUserDetailView(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('email', response.data)
+
+    def test_update_user_detail_with_openid_token(self):
+        self.client.logout()
+        credentials = _create_bearer_credentials(
+            self.user, 'detail-openid-put-token', 'openid'
+        )
+
+        response = self.client.put(
+            '/user/info', {'first_name': 'OAuth'}, **credentials
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'OAuth')
+
+    def test_update_user_detail_rejects_profile_only_token(self):
+        self.client.logout()
+        credentials = _create_bearer_credentials(
+            self.user, 'detail-profile-put-token', 'profile'
+        )
+
+        response = self.client.put(
+            '/user/info', {'first_name': 'Rejected'}, **credentials
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, '')
+
+
+class TestUserEmailView(APITestCase):
+    """Test user email viewset"""
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='testuser',
+            email='test@example.com',
+            password='testpass123'
+        )
+        self.client.force_login(user=self.user)
+
+    def test_get_user_email(self):
+        response = self.client.get('/user/email')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['email'], 'test@example.com')
+
+    def test_get_user_email_with_openid_token(self):
+        self.client.logout()
+        credentials = _create_bearer_credentials(
+            self.user, 'email-openid-get-token', 'openid'
+        )
+
+        response = self.client.get('/user/email', **credentials)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['email'], 'test@example.com')
+
+    def test_get_user_email_rejects_profile_only_token(self):
+        self.client.logout()
+        credentials = _create_bearer_credentials(
+            self.user, 'email-profile-get-token', 'profile'
+        )
+
+        response = self.client.get('/user/email', **credentials)
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
 
 class TestUserTokensView(APITestCase):
@@ -218,7 +349,19 @@ class TestUserTokensView(APITestCase):
     def test_list_user_tokens(self):
         url = reverse('user_tokens')
         response = self.client.get(url)
+
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data['results']), 1)
+        self.assertEqual(
+            set(response.data['results'][0]),
+            {'id', 'application', 'expires', 'scope', 'created', 'updated'},
+        )
+
+    def test_list_user_tokens_does_not_expose_raw_token(self):
+        response = self.client.get(reverse('user_tokens'))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertNotIn(self.token.token, response.content.decode())
 
     def test_delete_user_token(self):
         url = reverse('user_grants', args=[self.token.id])
@@ -249,6 +392,73 @@ class TestUserAccountPasswordView(APITestCase):
 
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password('newpassword123'))
+
+    def test_update_password_rejects_wrong_current_password(self):
+        response = self.client.put('/user/password', {
+            'password': 'wrongpassword123',
+            'new_password': 'newpassword123',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data['detail'], 'Current password does not match')
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('oldpassword123'))
+
+    def test_update_password_rejects_short_new_password(self):
+        response = self.client.put('/user/password', {
+            'password': 'oldpassword123',
+            'new_password': 'short',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('oldpassword123'))
+
+    def test_update_password_requires_new_password(self):
+        response = self.client.put('/user/password', {
+            'password': 'oldpassword123',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data['detail'], 'new_password is a required field')
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('oldpassword123'))
+
+    def test_update_password_requires_current_password(self):
+        response = self.client.put('/user/password', {
+            'new_password': 'newpassword123',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data['detail'], 'password is a required field')
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('oldpassword123'))
+
+    @patch('api.views.api.settings.LDAP_ENDPOINT', 'ldap://ldap.example.com')
+    def test_update_password_rejects_ldap(self):
+        response = self.client.put('/user/password', {
+            'password': 'oldpassword123',
+            'new_password': 'newpassword123',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            response.data['detail'], 'You cannot change user info when ldap is enabled.'
+        )
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('oldpassword123'))
+
+    def test_update_password_rejects_unauthenticated(self):
+        self.client.force_authenticate(user=None)
+
+        response = self.client.put('/user/password', {
+            'password': 'oldpassword123',
+            'new_password': 'newpassword123',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('oldpassword123'))
 
 
 class TestIdentityProviderView(APITestCase):
@@ -320,6 +530,16 @@ class TestOAuthPendingAndCreateView(APITestCase):
     def setUp(self):
         self.client_handler = self.client.handler
 
+    def _set_pending_oauth(self, email='new@example.com'):
+        session = self.client.session
+        session['oauth_pending'] = {
+            'provider': 'feishu',
+            'email': email,
+            'uid': 'pending-uid',
+            'extra_data': {'email': email},
+        }
+        session.save()
+
     def test_oauth_pending_without_session_data(self):
         response = self.client.get(reverse('user_oauth_pending'))
 
@@ -363,6 +583,61 @@ class TestOAuthPendingAndCreateView(APITestCase):
         self.assertTrue(
             UserSocialAuth.objects.filter(provider='feishu', uid='pending-uid').exists()
         )
+
+    def test_oauth_create_user_rejects_reserved_username(self):
+        self._set_pending_oauth()
+
+        response = self.client.post(reverse('user_oauth_create'), {
+            'username': 'drycc',
+            'password': 'password123',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(User.objects.filter(username='drycc').exists())
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_oauth_create_user_rejects_malformed_email(self):
+        self._set_pending_oauth(email='not-an-email')
+
+        response = self.client.post(reverse('user_oauth_create'), {
+            'username': 'oauth-user',
+            'password': 'password123',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(User.objects.filter(username='oauth-user').exists())
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    @override_settings(AUTH_PASSWORD_VALIDATORS=[{
+        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+        'OPTIONS': {'min_length': 20},
+    }])
+    def test_oauth_create_user_enforces_configured_password_validators(self):
+        self._set_pending_oauth()
+
+        response = self.client.post(reverse('user_oauth_create'), {
+            'username': 'oauth-user',
+            'password': 'password123',
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(User.objects.filter(username='oauth-user').exists())
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    @patch('api.views.api.UserSocialAuth.objects.create', side_effect=IntegrityError)
+    def test_oauth_create_user_rolls_back_user_and_skips_login_on_identity_failure(
+            self, _mock_create):
+        self._set_pending_oauth()
+        self.client.raise_request_exception = False
+
+        response = self.client.post(reverse('user_oauth_create'), {
+            'username': 'oauth-user',
+            'password': 'password123',
+        })
+
+        self.assertFalse(User.objects.filter(username='oauth-user').exists())
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertNotIn('_auth_user_id', self.client.session)
 
     def test_oauth_create_user_requires_pending(self):
         response = self.client.post(reverse('user_oauth_create'), {
@@ -492,53 +767,6 @@ class TestUserMessageViews(APITestCase):
         self.assertEqual(len(response.data['results']), 1)
         self.assertEqual(response.data['count'], 2)
 
-    def test_service_message_create(self):
-        from api.models import Application
-        from urllib.parse import urlencode
-
-        # Setup application
-        Application.objects.create(
-            name='test_app',
-            client_type='confidential',
-            client_id='my_test_client_id',
-            client_secret='my_test_client_secret',
-            authorization_grant_type='client-credentials',
-            user=self.user
-        )
-
-        # 1. Fetch access token via client-credentials flow
-        data = urlencode({
-            'grant_type': 'client_credentials',
-            'client_id': 'my_test_client_id',
-            'client_secret': 'my_test_client_secret',
-            'scope': 'passport:message'
-        })
-
-        token_response = self.client.post(
-            '/oauth/token/',
-            data=data,
-            content_type='application/x-www-form-urlencoded'
-        )
-
-        self.assertEqual(token_response.status_code, 200, token_response.json())
-        access_token = token_response.json()['access_token']
-
-        # 2. Use the access token to create a message
-        response = self.client.post('/messages/', {
-            'username': self.user.username,
-            'category': 'alert',
-            'title': 'Created from API',
-            'content': 'API created content',
-            'full_content': 'API created full content',
-            'severity': 'warning',
-            'is_read': False,
-            'action_link': '/messages',
-            'action_text': 'Open',
-        }, HTTP_AUTHORIZATION=f'Bearer {access_token}')
-
-        self.assertEqual(response.status_code, 201)
-        self.assertTrue(Message.objects.filter(user=self.user, title='Created from API').exists())
-
     def test_mark_all_messages_as_read(self):
         response = self.client.put(reverse('user_messages-mark-all-read'))
 
@@ -645,6 +873,113 @@ class TestUserMessageViews(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['count'], 2)
+
+
+class TestServiceMessageViews(APITestCase):
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='service-message-user',
+            email='service-message@example.com',
+            password='testpass123',
+        )
+        self.application = Application.objects.create(
+            name='service-message-test',
+            client_type='confidential',
+            client_id='service-message-client-id',
+            client_secret='service-message-client-secret',
+            authorization_grant_type='client-credentials',
+            allowed_scopes='passport:message openid',
+            user=self.user,
+        )
+        self.message_data = {
+            'username': self.user.username,
+            'category': 'alert',
+            'title': 'Created from API',
+            'content': 'API created content',
+            'full_content': 'API created full content',
+            'severity': 'warning',
+            'is_read': False,
+            'action_link': '/messages',
+            'action_text': 'Open',
+        }
+
+    def _get_access_token(self, scope='passport:message'):
+        response = self.client.post(
+            '/oauth/token/',
+            data=urlencode({
+                'grant_type': 'client_credentials',
+                'client_id': self.application.client_id,
+                'client_secret': 'service-message-client-secret',
+                'scope': scope,
+            }),
+            content_type='application/x-www-form-urlencoded',
+        )
+        self.assertEqual(response.status_code, 200, response.json())
+        return response.json()['access_token']
+
+    def _post_message(self, **credentials):
+        return self.client.post(
+            '/messages/', self.message_data, format='json', **credentials
+        )
+
+    def test_service_message_create_with_client_credentials_token(self):
+        access_token = self._get_access_token()
+
+        response = self._post_message(HTTP_AUTHORIZATION=f'Bearer {access_token}')
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        message = Message.objects.get(title='Created from API')
+        self.assertEqual(message.user, self.user)
+
+    def test_service_message_create_rejects_wrong_scope(self):
+        access_token = self._get_access_token(scope='openid')
+
+        response = self._post_message(HTTP_AUTHORIZATION=f'Bearer {access_token}')
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(Message.objects.filter(title='Created from API').exists())
+
+    def test_service_message_create_rejects_expired_token(self):
+        access_token = self._get_access_token()
+        AccessToken.objects.filter(token=access_token).update(
+            expires=timezone.now() - timedelta(seconds=1)
+        )
+
+        response = self._post_message(HTTP_AUTHORIZATION=f'Bearer {access_token}')
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(Message.objects.filter(title='Created from API').exists())
+
+    def test_service_message_create_rejects_session_credentials(self):
+        self.client.force_login(user=self.user)
+
+        response = self._post_message()
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(Message.objects.filter(title='Created from API').exists())
+
+    def test_service_message_create_rejects_session_authentication_with_bearer(self):
+        access_token = self._get_access_token()
+        self.client.force_login(user=self.user)
+
+        response = self._post_message(HTTP_AUTHORIZATION=f'Bearer {access_token}')
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(Message.objects.filter(title='Created from API').exists())
+
+    def test_service_message_list_returns_method_not_allowed(self):
+        access_token = self._get_access_token()
+
+        response = self.client.get(
+            '/messages/', HTTP_AUTHORIZATION=f'Bearer {access_token}'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+
+    def test_service_message_detail_route_is_absent(self):
+        with self.assertRaises(NoReverseMatch):
+            reverse('service_messages-detail', args=[1])
 
 
 class TestUserMessagePreferenceView(APITestCase):
@@ -807,14 +1142,23 @@ class TestUpdateAccountView(TestCase):
             password='password123'
         )
 
+    def test_activation_and_update_tokens_are_not_interchangeable(self):
+        from api.utils import activation_token_generator, account_update_token_generator
+
+        activation_token = activation_token_generator.make_token(self.user)
+        update_token = account_update_token_generator.make_token(self.user)
+
+        self.assertFalse(activation_token_generator.check_token(self.user, update_token))
+        self.assertFalse(account_update_token_generator.check_token(self.user, activation_token))
+
     def test_update_account_applies_cached_serializer_data(self):
         from django.utils.http import urlsafe_base64_encode
         from django.utils.encoding import force_bytes
-        from api.utils import token_generator
+        from api.utils import account_update_token_generator
 
         cache.set(f'user:serializer:{self.user.pk}', {'first_name': 'Cached'}, 1800)
         uid = urlsafe_base64_encode(force_bytes(self.user.pk))
-        token = token_generator.make_token(self.user)
+        token = account_update_token_generator.make_token(self.user)
 
         response = self.client.get(reverse('user_update_account', args=[uid, token]))
 
@@ -836,10 +1180,10 @@ class TestUpdateAccountView(TestCase):
     def test_update_account_without_cached_data_renders_fail(self):
         from django.utils.http import urlsafe_base64_encode
         from django.utils.encoding import force_bytes
-        from api.utils import token_generator
+        from api.utils import account_update_token_generator
 
         uid = urlsafe_base64_encode(force_bytes(self.user.pk))
-        token = token_generator.make_token(self.user)
+        token = account_update_token_generator.make_token(self.user)
         response = self.client.get(reverse('user_update_account', args=[uid, token]))
 
         self.assertEqual(response.status_code, 200)

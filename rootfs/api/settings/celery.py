@@ -7,13 +7,9 @@ from celery import Celery
 class Config(object):
     # Celery Configuration Options
     enable_utc = True
-    task_serializer = 'pickle'
-    accept_content = frozenset([
-        'application/data',
-        'application/json',
-        'application/text',
-        'application/x-python-serialize',
-    ])
+    task_serializer = 'json'
+    result_serializer = 'json'
+    accept_content = frozenset(['application/json'])
     task_track_started = True
     task_time_limit = 5 * 60
     worker_max_tasks_per_child = 200

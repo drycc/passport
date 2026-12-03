@@ -9,7 +9,7 @@ from oauth2_provider.models import Grant, AccessToken
 from rest_framework import serializers
 
 from api.models import Message, MessagePreference
-from api.utils import timestamp2datetime
+from api.utils import timestamp2datetime, validate_webhook_url
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
@@ -56,15 +56,12 @@ class UserGrantsSerializer(serializers.ModelSerializer):
 
 class UserTokensSerializer(serializers.ModelSerializer):
     """Serialize user status for a AccessToken model."""
-    application = serializers.ReadOnlyField(source='application.name')
-    token_checksum = serializers.ReadOnlyField(required=False)
+    application = serializers.ReadOnlyField(source='application.name', allow_null=True)
 
     class Meta:
         model = AccessToken
-        fields = '__all__'
-        read_only_fields = ['id', 'user', 'source_refresh_token', 'token',
-                            'id_token', 'application', 'expires', 'scope',
-                            'created', 'updated']
+        fields = ['id', 'application', 'expires', 'scope', 'created', 'updated']
+        read_only_fields = fields
 
 
 class UserLogsSerializer(serializers.ModelSerializer):
@@ -92,6 +89,11 @@ class MessageSerializer(serializers.ModelSerializer):
 
 class MessagePreferenceSerializer(serializers.ModelSerializer):
     """Serialize message preference model."""
+
+    def validate_webhook_url(self, value):
+        if not value:
+            return value
+        return validate_webhook_url(value)
 
     class Meta:
         model = MessagePreference

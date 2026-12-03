@@ -1,12 +1,14 @@
 import os
 import json
-import random
+import secrets
 import string
 import pathlib
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import check_password
 from django.core.management.base import BaseCommand
 from oauth2_provider.models import get_application_model
+
+from api.models import DEFAULT_ALLOWED_SCOPES
 
 
 User = get_user_model()
@@ -56,7 +58,7 @@ class Command(BaseCommand):
                 'redirect_uris': self._get_redirect_uri(item),
                 'authorization_grant_type': item.get('grant_type', 'public'),
                 'client_type': item.get('client_type', 'public'),
-                'allowed_scopes': item.get('allowed_scopes', ''),
+                'allowed_scopes': item.get('allowed_scopes') or DEFAULT_ALLOWED_SCOPES,
                 'algorithm': 'RS256',
             }
             existing = Application.objects.filter(name=name.lower()).first()
@@ -93,7 +95,7 @@ class Command(BaseCommand):
                 % (name, suffix, default_secret_path))
             return secret
 
-        secret = ''.join(random.choice(string.ascii_letters) for _ in range(size))
+        secret = ''.join(secrets.choice(string.ascii_letters) for _ in range(size))
         self.stdout.write(
             '[%s/%s] credential source: generated-random '
             '(no init value, no mounted file)' % (name, suffix))
