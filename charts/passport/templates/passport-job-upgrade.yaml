@@ -31,9 +31,13 @@ spec:
         - -ec
         - |
           python -u /workspace/manage.py migrate --noinput
-          if [ "${ADMIN_USERNAME}" ] && [ "${ADMIN_PASSWORD}" ] && [ "${ADMIN_EMAIL}" ]; then
+          if [ "${ADMIN_USERNAME}" ] && [ "${ADMIN_EMAIL}" ]; then
             echo "Create administrator"
-            python /workspace/manage.py createadminuser --username "${ADMIN_USERNAME}" --password "${ADMIN_PASSWORD}" --noinput --email "${ADMIN_EMAIL}"
+            if [ "${ADMIN_ROTATE_PASSWORD}" = "true" ]; then
+              python /workspace/manage.py createadminuser --username "${ADMIN_USERNAME}" --noinput --email "${ADMIN_EMAIL}" --rotate-password
+            else
+              python /workspace/manage.py createadminuser --username "${ADMIN_USERNAME}" --noinput --email "${ADMIN_EMAIL}"
+            fi
           fi
           python /workspace/manage.py create_oauth2_application --path /etc/drycc/passport/init-applications.json
         {{- end }}
@@ -42,6 +46,23 @@ spec:
           {{- toYaml . | nindent 10 }}
         {{- end }}
         {{- include "passport.envs" . | indent 8 }}
+        - name: ADMIN_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: passport-creds
+              key: admin-username
+        - name: DJANGO_SUPERUSER_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: passport-creds
+              key: admin-password
+        - name: ADMIN_EMAIL
+          valueFrom:
+            secretKeyRef:
+              name: passport-creds
+              key: admin-email
+        - name: ADMIN_ROTATE_PASSWORD
+          value: {{ .Values.adminPasswordRotate | default false | quote }}
         {{- include "passport.volumeMounts" . | indent 8 }}
       {{- include "passport.volumes" . | indent 6 }}
       restartPolicy: Never

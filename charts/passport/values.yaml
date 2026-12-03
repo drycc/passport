@@ -102,10 +102,17 @@ environment:
 #  EMAIL_HOST_PASSWORD: ""
 #  EMAIL_USE_TLS: ""
 #  EMAIL_USE_SSL: ""
-# Used to create Django admin users
+# Used to create Django admin users.
+# An empty adminPassword generates a random 32-character password on first
+# install, stored in the passport-creds secret (key admin-password).
+# Retrieve it with:
+#   kubectl get secret passport-creds -o jsonpath='{.data.admin-password}' | base64 -d
+# To reset the password of an existing admin, set an explicit adminPassword
+# together with adminPasswordRotate: true and upgrade.
 adminUsername: "admin"
-adminPassword: "admin"
+adminPassword: ""
 adminEmail: "admin@email.com"
+adminPasswordRotate: false
 # Reserved names
 reservedNames: ""
 # The following configurations to initialize oauth2 application
