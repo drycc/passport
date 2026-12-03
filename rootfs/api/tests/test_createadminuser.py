@@ -62,6 +62,23 @@ class CreateAdminUserTestCase(TestCase):
         self.assertTrue(check_password(NEW_PASSWORD, user.password))
         self.assertFalse(check_password(OLD_PASSWORD, user.password))
 
+    def test_create_rejects_empty_password_noninteractive(self):
+        with mock.patch.dict(os.environ, {'DJANGO_SUPERUSER_PASSWORD': ''}):
+            with self.assertRaisesMessage(
+                    CommandError, 'DJANGO_SUPERUSER_PASSWORD'):
+                self._call('empty-password-admin')
+        self.assertFalse(
+            User.objects.filter(username='empty-password-admin').exists())
+
+    def test_create_requires_password_noninteractive(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('DJANGO_SUPERUSER_PASSWORD', None)
+            with self.assertRaisesMessage(
+                    CommandError, 'DJANGO_SUPERUSER_PASSWORD'):
+                self._call('no-password-admin')
+        self.assertFalse(
+            User.objects.filter(username='no-password-admin').exists())
+
     def test_rotation_requires_password(self):
         self._create_existing()
         with mock.patch.dict(os.environ, {'DJANGO_SUPERUSER_PASSWORD': ''}):

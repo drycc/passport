@@ -20,6 +20,10 @@ class Command(createsuperuser.Command):
         database = options.get('database')
         rotate = options.get('rotate_password')
         password = os.environ.get('DJANGO_SUPERUSER_PASSWORD') or None
+        if password is None:
+            # Treat an empty value as absent so the parent command never
+            # consumes an empty string as a verbatim password.
+            os.environ.pop('DJANGO_SUPERUSER_PASSWORD', None)
         user = self.UserModel._default_manager.db_manager(database).\
             filter(username=username)
         if user:
@@ -35,10 +39,10 @@ class Command(createsuperuser.Command):
             existing.save()
             self.stdout.write('Password rotated for %s' % username)
             return
+        if not password and not options.get('interactive'):
+            raise CommandError(
+                'DJANGO_SUPERUSER_PASSWORD is required when creating a '
+                'superuser non-interactively')
+        # The parent command reads DJANGO_SUPERUSER_PASSWORD itself in
+        # non-interactive mode; interactive runs prompt as usual.
         super(Command, self).handle(*args, **options)
-
-        if password:
-            user = self.UserModel._default_manager.db_manager(database).\
-                get(username=username)
-            user.set_password(password)
-            user.save()
