@@ -11,6 +11,8 @@ from api.models import Application, Message
 
 class TokenStorageTests(TestCase):
     client_secret = 'test-client-secret'
+    code_verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'
+    code_challenge = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
 
     def setUp(self):
         self.user = get_user_model().objects.create_user(
@@ -50,6 +52,8 @@ class TokenStorageTests(TestCase):
             'response_type': 'code',
             'scope': 'profile passport:message',
             'state': 'token-storage-state',
+            'code_challenge': self.code_challenge,
+            'code_challenge_method': 'S256',
         }, secure=True)
         self.assertEqual(
             authorization_response.status_code, 302, authorization_response.content,
@@ -63,6 +67,7 @@ class TokenStorageTests(TestCase):
             'client_secret': self.client_secret,
             'redirect_uri': 'https://client.example/callback',
             'code': query['code'][0],
+            'code_verifier': self.code_verifier,
         })
         self.client.logout()
         self.assertEqual(token_response.status_code, 200, token_response.content)

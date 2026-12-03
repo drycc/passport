@@ -145,8 +145,13 @@ class OAuthTransportSecurityTests(TestCase):
 
     def test_authorization_response_has_issuer_and_usable_code_and_state(self):
         application = self._create_application('authorization-code')
+        code_verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'
 
-        response = self._authorize(application)
+        response = self._authorize(
+            application,
+            code_challenge='E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+            code_challenge_method='S256',
+        )
 
         self.assertEqual(response.status_code, 302, response.content)
         query, _ = self._redirect_parameters(response)
@@ -162,6 +167,7 @@ class OAuthTransportSecurityTests(TestCase):
                 'client_secret': 'test-client-secret',
                 'redirect_uri': 'https://client.example/callback',
                 'code': query['code'][0],
+                'code_verifier': code_verifier,
             }),
             content_type='application/x-www-form-urlencoded',
         )
