@@ -31,13 +31,18 @@ env:
       name: passport-creds
       key: valkey-url
 {{- else if .Values.valkey.enabled  }}
+- name: VALKEY_USERNAME
+  valueFrom:
+    secretKeyRef:
+      name: valkey-creds
+      key: username
 - name: VALKEY_PASSWORD
   valueFrom:
     secretKeyRef:
       name: valkey-creds
       key: password
 - name: DRYCC_VALKEY_URL
-  value: "redis://:$(VALKEY_PASSWORD)@drycc-valkey:16379/1"
+  value: "redis://$(VALKEY_USERNAME):$(VALKEY_PASSWORD)@drycc-valkey:16379/1"
 {{- end }}
 {{- if (.Values.databaseUrl) }}
 - name: DRYCC_DATABASE_URL
