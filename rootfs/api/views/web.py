@@ -51,7 +51,12 @@ class RegistrationView(CreateView):
             else:
                 user.is_active = True
                 user.save()
-            return self.form_valid(form)
+            # The user is already saved (and the activation token mailed).
+            # ModelFormMixin.form_valid would save the form a second time,
+            # re-salting the password on the same row and invalidating the
+            # token that was just emailed, so redirect without re-saving.
+            self.object = user
+            return redirect(self.get_success_url())
         return self.form_invalid(form)
 
     def get_context_data(self, **kwargs):

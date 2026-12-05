@@ -127,6 +127,39 @@ class TestRegistrationView(TestCase):
         self.assertFalse(user.is_active)
         mock_send_activation_email.assert_called_once()
 
+    @patch('api.views.web.settings.REGISTRATION_ENABLED', True)
+    @patch('api.views.web.settings.EMAIL_HOST', 'smtp.example.com')
+    def test_registration_post_keeps_activation_token_valid(self):
+        """The activation token mailed during registration must still
+        verify after the view returns.
+
+        Regression: the view saved the user and mailed the token, then
+        ModelFormMixin.form_valid saved the form a second time, re-salting
+        the password on the same row and invalidating the emailed token.
+        """
+        from api.utils import activation_token_generator
+
+        captured = {}
+
+        def capture(request, user):
+            captured['token'] = activation_token_generator.make_token(user)
+
+        with patch('api.views.web.send_activation_email',
+                   side_effect=capture):
+            response = self.client.post(reverse('registration'), {
+                'username': 'tokenuser',
+                'email': 'token@example.com',
+                'password1': 'testpassword123',
+                'password2': 'testpassword123',
+                'h-captcha-response': 'PASSED',
+            })
+
+        self.assertEqual(response.status_code, 302)
+        user = User.objects.get(username='tokenuser')
+        self.assertFalse(user.is_active)
+        self.assertTrue(
+            activation_token_generator.check_token(user, captured['token']))
+
 
 class TestActivateAccount(TestCase):
     """Test account activation view"""
