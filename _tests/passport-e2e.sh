@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Passport component E2E orchestrator (kind).
+#
+# Usage:
+#   _tests/passport-e2e.sh --list
+#   _tests/passport-e2e.sh [--only <scenario>]
+#
+# Environment:
+#   PROFILE=core|extended  scenario profile (default: core)
+#   E2E_REUSE=1            reuse a fixed kind cluster for development
+#   E2E_KEEP=1             keep the cluster and artifacts when the run fails
+#   E2E_ONLY=<scenario>    run one scenario
+#   CODENAME, DEV_REGISTRY, VERSION
+#                          image build coordinates (see _tests/README.md)
+#
+# Scenario names use hyphens everywhere the user sees them; they map to
+# scenario_<underscored> shell functions below.
+set -Eeuo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/e2e_lib.sh"
+
+PROFILE=${PROFILE:-core}
+E2E_REUSE=${E2E_REUSE:-0}
+E2E_KEEP=${E2E_KEEP:-0}
+E2E_ONLY=${E2E_ONLY:-}
+DEV_REGISTRY=${DEV_REGISTRY:-registry.drycc.cc}
+CODENAME=${CODENAME:-trixie}
+VERSION=${VERSION:-git-$(git -C "$REPO_ROOT" rev-parse --short HEAD 2> /dev/null || echo local)}
+export DEV_REGISTRY CODENAME VERSION
+export PROFILE E2E_REUSE E2E_KEEP E2E_ONLY
+
+CLUSTER=${CLUSTER:-$(e2e_cluster_name)}
+if [ "$E2E_REUSE" = "1" ]; then
+  mkdir -p "$HOME/.cache/drycc-passport-e2e"
+  export KUBECONFIG=${KUBECONFIG:-$HOME/.cache/drycc-passport-e2e/kubeconfig-$CLUSTER}
+else
+  export KUBECONFIG=${KUBECONFIG:-$E2E_TMP/kubeconfig}
+fi
+export CLUSTER KUBECONFIG
+export PATH="$E2E_TMP/bin:$PATH"
+if ! command -v docker > /dev/null 2>&1 && command -v podman > /dev/null 2>&1; then
+  export KIND_EXPERIMENTAL_PROVIDER=podman
+fi
+
+# Scenario registry. Later tasks populate these lists and add the matching
+# scenario_<name> functions; scenario bodies call e2e_client.py.
+CORE_SCENARIOS=()
+EXTENDED_SCENARIOS=()
+
+selected_scenarios() {
+  local all=("${CORE_SCENARIOS[@]+"${CORE_SCENARIOS[@]}"}")
+  if [ "$PROFILE" = "extended" ]; then
+    all+=("${EXTENDED_SCENARIOS[@]+"${EXTENDED_SCENARIOS[@]}"}")
+  fi
+  if [ -n "$E2E_ONLY" ]; then
+    printf '%s\n' "$E2E_ONLY"
+    return
+  fi
+  printf '%s\n' "${all[@]+"${all[@]}"}"
+}
+
+run_scenario() {
+  local name=$1
+  local function_name="scenario_${name//-/_}"
+  if ! declare -F "$function_name" > /dev/null; then
+    fail "unknown scenario: $name"
+  fi
+  log "scenario $name"
+  "$function_name"
+  log "PASS $name"
+}
+
+main() {
+  if [ "${1:-}" = "--list" ]; then
+    selected_scenarios
+    return
+  fi
+  if [ "${1:-}" = "--only" ]; then
+    E2E_ONLY=${2:?scenario name required}
+    export E2E_ONLY
+  fi
+
+  trap cleanup EXIT
+  trap 'dump_diagnostics' ERR
+
+  local scenario
+  while IFS= read -r scenario; do
+    [ -n "$scenario" ] || continue
+    if ! declare -F "scenario_${scenario//-/_}" > /dev/null; then
+      fail "unknown scenario: $scenario"
+    fi
+  done < <(selected_scenarios)
+
+  # Cluster setup and scenario execution land in later tasks; this task's
+  # registry is intentionally empty.
+  while IFS= read -r scenario; do
+    [ -n "$scenario" ] || continue
+    run_scenario "$scenario"
+  done < <(selected_scenarios)
+}
+
+main "$@"
