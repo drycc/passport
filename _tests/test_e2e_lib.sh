@@ -11,7 +11,8 @@
 #   - e2e_cluster_name honors E2E_REUSE: prints the fixed dev name when
 #     E2E_REUSE=1, otherwise drycc-passport-e2e-<pid>-<epoch>.
 #   - cleanup deletes only the named cluster (never a blanket
-#     `kind delete clusters`) and only $E2E_TMP; E2E_KEEP/E2E_REUSE
+#     `kind delete clusters`) and only $E2E_TMP; a KUBECONFIG inherited
+#     from outside $E2E_TMP is never deleted; E2E_KEEP/E2E_REUSE
 #     suppress the deletions they must suppress; the Mailpit port-forward
 #     process is killed too.
 #   - passport-e2e.sh --list matches the scenario registry for both
@@ -227,6 +228,68 @@ cleanup_kills_mailpit_port_forward() {
 
 check "cleanup kills the Mailpit port-forward" \
   cleanup_kills_mailpit_port_forward
+
+# cleanup must never delete an inherited KUBECONFIG: only a kubeconfig the
+# harness created under $E2E_TMP may be removed. The fake kind binary keeps
+# the cluster deletion observable without a real cluster.
+cleanup_preserves_inherited_kubeconfig() {
+  : > "$KIND_LOG"
+  local dir="$TEST_TMP/cleanup-inherited-tmp"
+  local inherited_dir="$TEST_TMP/inherited"
+  mkdir -p "$dir" "$inherited_dir"
+  local kc="$inherited_dir/kubeconfig"
+  printf 'inherited user kubeconfig\n' > "$kc"
+
+  (
+    # shellcheck disable=SC2034  # CLUSTER/KUBECONFIG/E2E_* are read by cleanup()
+    CLUSTER=drycc-passport-e2e-inherited
+    # shellcheck disable=SC2034
+    KUBECONFIG="$kc"
+    E2E_TMP="$dir"
+    # shellcheck disable=SC2034
+    E2E_REUSE=0
+    # shellcheck disable=SC2034
+    E2E_KEEP=0
+    cleanup
+  )
+
+  # The inherited file survives with its content; only $E2E_TMP is removed.
+  [ -f "$kc" ] || return 1
+  grep -q 'inherited user kubeconfig' "$kc" || return 1
+  [ ! -e "$dir" ] || return 1
+  # The cluster deletion still targets exactly the named cluster.
+  grep -q '^kind delete cluster --name drycc-passport-e2e-inherited ' "$KIND_LOG" || return 1
+}
+
+cleanup_removes_harness_kubeconfig_under_tmp() {
+  : > "$KIND_LOG"
+  local dir="$TEST_TMP/cleanup-harness-kc"
+  mkdir -p "$dir"
+  local kc="$dir/kubeconfig"
+  touch "$kc"
+
+  (
+    # shellcheck disable=SC2034  # CLUSTER/KUBECONFIG/E2E_* are read by cleanup()
+    CLUSTER=drycc-passport-e2e-harness-kc
+    # shellcheck disable=SC2034
+    KUBECONFIG="$kc"
+    E2E_TMP="$dir"
+    # shellcheck disable=SC2034
+    E2E_REUSE=0
+    # shellcheck disable=SC2034
+    E2E_KEEP=0
+    cleanup
+  )
+
+  # The harness-created kubeconfig (and its $E2E_TMP) is gone.
+  [ ! -e "$kc" ] || return 1
+  [ ! -e "$dir" ]
+}
+
+check "cleanup preserves an inherited KUBECONFIG outside \$E2E_TMP" \
+  cleanup_preserves_inherited_kubeconfig
+check "cleanup removes a harness kubeconfig under \$E2E_TMP" \
+  cleanup_removes_harness_kubeconfig_under_tmp
 
 # ------------------------------------------------------------- orchestrator
 

@@ -110,6 +110,41 @@ class ExtractCodeTest(unittest.TestCase):
                 "&state=state-123")
 
 
+class RedactLocationTest(unittest.TestCase):
+    """Failure diagnostics print redirect Locations; credential values
+    (code, access_token, refresh_token, id_token) must never appear."""
+
+    def test_code_redacted_state_preserved(self):
+        location = "https://e2e.invalid/callback?code=abc123&state=xyz"
+        redacted = e2e_client.redact_location(location)
+        self.assertIn("code=<redacted>", redacted)
+        self.assertNotIn("abc123", redacted)
+        self.assertIn("state=xyz", redacted)
+        self.assertTrue(
+            redacted.startswith("https://e2e.invalid/callback?"), redacted)
+
+    def test_error_redirect_preserved(self):
+        location = ("https://e2e.invalid/callback?error=invalid_request"
+                    "&error_description=Unsupported+code_challenge_method"
+                    "&state=xyz")
+        redacted = e2e_client.redact_location(location)
+        self.assertIn("error=invalid_request", redacted)
+        self.assertIn("state=xyz", redacted)
+
+    def test_all_credential_params_redacted(self):
+        location = ("https://e2e.invalid/callback?code=c-1&access_token=a-1"
+                    "&refresh_token=r-1&id_token=i-1&state=xyz")
+        redacted = e2e_client.redact_location(location)
+        for value in ("c-1", "a-1", "r-1", "i-1"):
+            self.assertNotIn(value, redacted)
+        self.assertEqual(redacted.count("<redacted>"), 4)
+        self.assertIn("state=xyz", redacted)
+
+    def test_location_without_query_unchanged(self):
+        location = "https://e2e.invalid/callback"
+        self.assertEqual(e2e_client.redact_location(location), location)
+
+
 class ParseHiddenFormTest(unittest.TestCase):
     """The authorization consent form posts its hidden fields back to
     /oauth/authorize/; parse_hidden_form must recover every one of them."""

@@ -164,7 +164,11 @@ When a scenario fails, diagnostics are collected under `$E2E_TMP/diagnostics`
 harness): cluster-wide objects, pods, events, the upgrade Job description
 and logs, API, Celery, and Mailpit logs, and `passport-creds` key names
 with base64 lengths — never secret values. The directory is removed at
-exit unless `E2E_KEEP=1`. With `E2E_KEEP=1` the cluster, kubeconfig, and
+exit unless `E2E_KEEP=1`; only a kubeconfig under `$E2E_TMP` is removed
+with it, and a `KUBECONFIG` inherited from the environment is never
+deleted. Authorize redirect Locations in failure messages are printed
+with credential parameters (`code`, `access_token`, `refresh_token`,
+`id_token`) redacted. With `E2E_KEEP=1` the cluster, kubeconfig, and
 artifacts remain for manual inspection — delete the cluster afterwards
 with `kind delete cluster --name <cluster>`.
 

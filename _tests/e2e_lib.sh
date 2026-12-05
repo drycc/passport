@@ -407,7 +407,11 @@ cleanup() {
   if [ "${E2E_KEEP:-0}" != "1" ] && [ "${E2E_REUSE:-0}" != "1" ] && [ -n "${CLUSTER:-}" ]; then
     # Delete only the cluster this run created; never `kind delete clusters`.
     kind delete cluster --name "$CLUSTER" --kubeconfig "${KUBECONFIG:-}" 2> /dev/null
-    [ -n "${KUBECONFIG:-}" ] && rm -f "$KUBECONFIG"
+    # Remove only a kubeconfig this harness created under $E2E_TMP; an
+    # inherited KUBECONFIG belongs to the developer and must survive.
+    case "${KUBECONFIG:-}" in
+      "$E2E_TMP"/*) rm -f "$KUBECONFIG" ;;
+    esac
   fi
   if [ "${E2E_KEEP:-0}" != "1" ] && [ -n "${E2E_TMP:-}" ]; then
     rm -rf "$E2E_TMP"

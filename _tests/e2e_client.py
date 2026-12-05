@@ -185,6 +185,33 @@ def extract_code_from_location(location):
     return codes[0]
 
 
+# Redirect query parameters whose values are credentials. Failure
+# diagnostics must never print them, even though they are short-lived.
+REDACTED_LOCATION_PARAMS = frozenset(
+    ["code", "access_token", "refresh_token", "id_token"])
+
+
+def redact_location(location):
+    """Return a redirect URL safe to print in failure diagnostics.
+
+    The values of code, access_token, refresh_token, and id_token become
+    <redacted>; scheme, host, path, fragment, and other parameters (state,
+    error, error_description) are preserved so the message stays
+    diagnosable without leaking credentials.
+    """
+    split = urllib.parse.urlsplit(location)
+    params = urllib.parse.parse_qsl(split.query, keep_blank_values=True)
+    redacted = [
+        (key, "<redacted>" if key in REDACTED_LOCATION_PARAMS else value)
+        for key, value in params
+    ]
+    # quote_via=quote with <> safe keeps the <redacted> marker readable.
+    query = urllib.parse.urlencode(redacted, quote_via=urllib.parse.quote,
+                                   safe="<>")
+    return urllib.parse.urlunsplit(
+        (split.scheme, split.netloc, split.path, query, split.fragment))
+
+
 class _HiddenInputParser(html.parser.HTMLParser):
     """Collect <input type="hidden"> name/value pairs from an HTML form."""
 
@@ -871,11 +898,13 @@ def _authorize_grant(scopes, nonce=None):
              % (status, body[:200]))
     location = headers.get("location", "")
     if not location.startswith(E2E_REDIRECT_URI):
-        fail("authorize redirect is not the e2e callback: %s" % location)
+        fail("authorize redirect is not the e2e callback: %s"
+             % redact_location(location))
     code = extract_code_from_location(location)
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(location).query)
     if query.get("state") != [state]:
-        fail("authorize redirect state mismatch: %s" % location)
+        fail("authorize redirect state mismatch: %s"
+             % redact_location(location))
     return {
         "client_id": client_id,
         "client_secret": client_secret,
