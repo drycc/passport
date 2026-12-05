@@ -13,6 +13,9 @@ Environment (exported by e2e_lib.sh):
   PASSPORT_ADMIN_USER    admin username from passport-creds (never printed)
   PASSPORT_ADMIN_PASSWORD admin password from passport-creds (never printed)
   PASSPORT_INTERNAL_URL  in-cluster service URL
+  MAILPIT_URL            Mailpit HTTP API base URL (port-forward),
+                         e.g. http://127.0.0.1:18025; exported by
+                         start_mailpit_port_forward for the mail scenarios
   E2E_INSTALL_JOB        upgrade Job name captured before helm upgrade;
                          exported by the upgrade-content-change scenario
 
@@ -43,7 +46,11 @@ import urllib.request
 NAMESPACE = "drycc"
 PASSPORT_URL = os.environ.get("PASSPORT_URL", "http://127.0.0.1:18080")
 HOST_HEADER = os.environ.get("PASSPORT_HOST_HEADER", "drycc.example.test")
+MAILPIT_URL = os.environ.get("MAILPIT_URL", "http://127.0.0.1:18025")
 USER_AGENT = "drycc-passport-e2e/1.0"
+
+# Bounded wait for Celery/SMTP delivery into Mailpit.
+MAILPIT_POLL_SECONDS = 120
 
 # Keep in sync with _tests/values.yaml initApplications. Rows are compared
 # against `select name, allowed_scopes from api_application order by name`.
@@ -205,6 +212,16 @@ def parse_hidden_form(markup):
 hidden_inputs = parse_hidden_form
 
 
+def frontend_asset_paths(markup):
+    """Return the /assets/... paths referenced by src/href attributes.
+
+    The built frontend shell (web/dist/index.html) references hashed
+    bundle files under STATIC_URL=/assets/; the frontend scenario fetches
+    one of them through the same platform Host header.
+    """
+    return re.findall(r"(?:src|href)=[\"'](/assets/[^\"']+)[\"']", markup)
+
+
 def strip_secret_document(manifest, name):
     """Drop the ``kind: Secret`` document named ``name`` from rendered YAML.
 
@@ -331,6 +348,56 @@ def check_token_item_keys(item):
     if keys != TOKEN_LIST_KEYS:
         raise ValueError("token item keys %s differ from the redacted set %s"
                          % (sorted(keys), sorted(TOKEN_LIST_KEYS)))
+
+
+def mailpit_message_items(doc):
+    """Extract message summaries from Mailpit GET /api/v1/messages.
+
+    Mailpit returns {"total", "unread", "messages": [...], ...} with the
+    newest message first. Raises ValueError for any other shape so a
+    malformed or error response can never pass the mail assertions
+    vacuously.
+    """
+    if not isinstance(doc, dict) or not isinstance(doc.get("messages"), list):
+        raise ValueError("Mailpit response has no messages list")
+    items = doc["messages"]
+    for item in items:
+        if not isinstance(item, dict) or not item.get("ID"):
+            raise ValueError("Mailpit message summary has no ID")
+    return items
+
+
+def select_mailpit_message(items, subject_contains, to_address=None):
+    """Return the newest message whose Subject contains the given text.
+
+    Mailpit lists messages newest first. When to_address is given, the
+    recipient must also match, so an older run's mail can never satisfy a
+    new assertion. Raises ValueError when nothing matches.
+    """
+    for item in items:
+        if subject_contains not in (item.get("Subject") or ""):
+            continue
+        if to_address is not None:
+            addresses = [a.get("Address") for a in item.get("To") or []
+                         if isinstance(a, dict)]
+            if to_address not in addresses:
+                continue
+        return item
+    raise ValueError("no Mailpit message with subject containing %r%s"
+                     % (subject_contains,
+                        " to %s" % to_address if to_address else ""))
+
+
+def first_url(text):
+    """Return the first http(s) URL in a plain-text mail body.
+
+    Raises ValueError when the body has no URL; an activation link must
+    never be guessed. Trailing sentence punctuation is stripped.
+    """
+    match = re.search(r"https?://[^\s<>\"']+", text or "")
+    if not match:
+        raise ValueError("mail body contains no URL")
+    return match.group(0).rstrip(".,;")
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -1154,6 +1221,217 @@ def admin_credential():
     print("PASS admin-credential")
 
 
+def mailpit_json(path):
+    """GET a Mailpit API path and parse the JSON response.
+
+    Raises OSError/ValueError on transport or parse failures so the poll
+    loop can treat them as 'not delivered yet' within its deadline.
+    """
+    req = urllib.request.Request(MAILPIT_URL + path,
+                                 headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return json.loads(resp.read().decode("utf-8", "replace"))
+
+
+def poll_mailpit_message(subject_contains, to_address=None,
+                         timeout=MAILPIT_POLL_SECONDS):
+    """Poll Mailpit until a matching message arrives; return its summary.
+
+    Only IDs, subjects, and sizes are ever printed, never mail bodies.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            items = mailpit_message_items(mailpit_json("/api/v1/messages"))
+            return select_mailpit_message(items, subject_contains,
+                                          to_address=to_address)
+        except (OSError, ValueError, urllib.error.URLError):
+            pass
+        if time.monotonic() >= deadline:
+            fail("no Mailpit message with subject containing %r%s within %ds"
+                 % (subject_contains,
+                    " to %s" % to_address if to_address else "", timeout))
+        time.sleep(2)
+
+
+def celery_messages():
+    """Service message POST -> Celery send_notification -> Mailpit email.
+
+    The e2e-service application's client-credentials token carries the
+    passport:message scope. POST /messages/ is the only allowed method
+    (GET must be 405). The Message post_save signal enqueues
+    send_notification; the admin user has no MessagePreference, so the
+    worker sends email through the configured EMAIL_HOST (Mailpit).
+    """
+    key = secret_value("drycc-passport-e2e-service-key")
+    secret = secret_value("drycc-passport-e2e-service-secret")
+    ok("e2e-service credentials loaded from passport-creds "
+       "(key length=%d, secret length=%d)" % (len(key), len(secret)))
+    client = Client(PASSPORT_URL)
+    status, doc = client.json("POST", "/oauth/token/", fields={
+        "grant_type": "client_credentials",
+        "client_id": key,
+        "client_secret": secret,
+        "scope": "passport:message",
+    })
+    if status != 200:
+        fail("e2e-service client_credentials request returned %s (error=%s)"
+             % (status, doc.get("error")))
+    token = doc.get("access_token")
+    if not token:
+        fail("e2e-service token response has no access_token")
+    ok("e2e-service client_credentials token issued (scope=%s)"
+       % doc.get("scope"))
+    auth = {"Authorization": "Bearer %s" % token}
+
+    username = os.environ.get("PASSPORT_ADMIN_USER") or "admin"
+    title = "e2e message %s" % secrets.token_hex(4)
+    payload = json.dumps({
+        "username": username,
+        "category": "system",
+        "title": title,
+        "content": "e2e notification",
+    }).encode("utf-8")
+    status, _, body = client.request(
+        "POST", "/messages/", data=payload,
+        headers=dict(auth, **{"Content-Type": "application/json"}))
+    if status != 201:
+        fail("POST /messages/ returned %s, expected 201: %s"
+             % (status, body[:200]))
+    ok("POST /messages/ created the message (201, title=%s)" % title)
+
+    status, body = client.get("/messages/", headers=auth)
+    if status != 405:
+        fail("GET /messages/ returned %s, expected 405 (POST-only): %s"
+             % (status, body[:200]))
+    ok("GET /messages/ rejected (405, POST-only service contract)")
+
+    email = psql("select email from api_user where username = :'username'",
+                 "username=%s" % username)
+    if not email:
+        fail("user %s has no email address" % username)
+    item = poll_mailpit_message(title, to_address=email)
+    ok("Mailpit received the notification (ID=%s, subject=%r, size=%s)"
+       % (item["ID"], item.get("Subject"), item.get("Size")))
+    full = mailpit_json("/api/v1/message/%s" % item["ID"])
+    to_addresses = [a.get("Address") for a in full.get("To") or []]
+    if email not in to_addresses:
+        fail("notification recipients %s do not include the message user"
+             % to_addresses)
+    text = full.get("Text") or ""
+    html = full.get("HTML") or ""
+    if title not in text and title not in html:
+        fail("notification body does not contain the message title")
+    ok("notification addressed to the message user "
+       "(text length=%d, html length=%d)" % (len(text), len(html)))
+    print("PASS celery-messages")
+
+
+def registration_activation():
+    """Self-registration creates an inactive user, mails an activation
+    link, and the link activates the account so the new credentials log in.
+
+    The email's absolute URL uses the request Host (without the
+    port-forward port), so only its path is replayed against PASSPORT_URL
+    with the platform Host header.
+    """
+    client = Client(PASSPORT_URL)
+    token = client.csrf_token("/user/registration/")
+    # USERNAME_REGEX is ^[a-z][a-z0-9]{4,}$; the hex suffix keeps the name
+    # unique per run and inside that alphabet.
+    username = "e2e%s" % secrets.token_hex(4)
+    email = "%s@example.test" % username
+    password = secrets.token_urlsafe(24)
+    status, headers, body = client.request(
+        "POST", "/user/registration/",
+        data=urllib.parse.urlencode({
+            "username": username,
+            "email": email,
+            "password1": password,
+            "password2": password,
+            "csrfmiddlewaretoken": token,
+        }).encode("utf-8"),
+        headers={"Content-Type": "application/x-www-form-urlencoded"})
+    if status != 302:
+        fail("registration POST returned %s, expected 302: %s"
+             % (status, body[:200]))
+    location = headers.get("location", "")
+    if "registration/done" not in location:
+        fail("registration redirect is not the done page: %s" % location)
+    ok("registration accepted (302 -> %s)" % location)
+
+    active = psql("select is_active from api_user where username = :'username'",
+                  "username=%s" % username)
+    if active != "f":
+        fail("new user %s should be inactive pending activation, got %r"
+             % (username, active))
+    ok("user %s created inactive (activation email sent)" % username)
+
+    item = poll_mailpit_message("Activate your account.", to_address=email)
+    ok("Mailpit received the activation email (ID=%s, subject=%r, size=%s)"
+       % (item["ID"], item.get("Subject"), item.get("Size")))
+    full = mailpit_json("/api/v1/message/%s" % item["ID"])
+    try:
+        url = first_url(full.get("Text") or "")
+    except ValueError as err:
+        fail("activation email has no URL: %s" % err)
+    path = urllib.parse.urlsplit(url).path
+    if "/user/activate/" not in path:
+        fail("activation URL path is not an activation link: %s" % path)
+    status, headers, body = client.request("GET", path)
+    if status != 302:
+        fail("activation GET returned %s, expected 302: %s"
+             % (status, body[:200]))
+    location = headers.get("location", "")
+    if not location.endswith("/user/activate/done/"):
+        # Show the path structure with the token masked (length only).
+        head, _, tail = path.rpartition("/")
+        fail("activation did not succeed (redirect %s); replayed %s/<len=%d>"
+             % (location, head, len(tail)))
+    ok("activation link accepted (302 -> %s)" % location)
+
+    active = psql("select is_active from api_user where username = :'username'",
+                  "username=%s" % username)
+    if active != "t":
+        fail("user %s is still inactive after activation, got %r"
+             % (username, active))
+    ok("user %s activated" % username)
+
+    fresh = Client(PASSPORT_URL)
+    status, _, body = admin_login(fresh, username, password)
+    if status != 302:
+        fail("login with the new credentials returned %s, expected 302: %s"
+             % (status, body[:200]))
+    ok("new user logged in (302)")
+    status, _ = fresh.json("GET", "/user/tokens")
+    if status != 200:
+        fail("authenticated GET /user/tokens returned %s" % status)
+    ok("new user session works (GET /user/tokens 200)")
+    print("PASS registration-activation")
+
+
+def frontend_served():
+    """GET / serves the built frontend shell and its hashed assets."""
+    client = Client(PASSPORT_URL)
+    status, body = client.get("/")
+    if status != 200:
+        fail("GET / returned %s: %s" % (status, body[:200]))
+    if "<html" not in body.lower() or '<div id="app">' not in body:
+        fail("GET / did not return the frontend HTML shell: %s" % body[:200])
+    ok("GET / returned the HTML shell (length=%d)" % len(body))
+    assets = frontend_asset_paths(body)
+    if not assets:
+        fail("HTML shell references no /assets/... files: %s" % body[:200])
+    asset = assets[0]
+    status, asset_body = client.get(asset)
+    if status != 200:
+        fail("GET %s returned %s: %s" % (asset, status, asset_body[:200]))
+    if not asset_body.strip():
+        fail("asset %s returned an empty body" % asset)
+    ok("hashed asset %s served (200, length=%d)" % (asset, len(asset_body)))
+    print("PASS frontend-served")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1175,6 +1453,12 @@ def main():
                    help="assert revision Job, clean rollout, added application")
     sub.add_parser("admin-credential",
                    help="assert admin password stability and login")
+    sub.add_parser("celery-messages",
+                   help="assert service message POST, 405 GET, Celery email")
+    sub.add_parser("registration-activation",
+                   help="assert registration, activation email, and login")
+    sub.add_parser("frontend-served",
+                   help="assert the HTML shell and a hashed asset are served")
     strip = sub.add_parser(
         "strip-secret",
         help="utility: drop one Secret document from stdin YAML")
@@ -1201,6 +1485,12 @@ def main():
         upgrade_content_change()
     elif args.command == "admin-credential":
         admin_credential()
+    elif args.command == "celery-messages":
+        celery_messages()
+    elif args.command == "registration-activation":
+        registration_activation()
+    elif args.command == "frontend-served":
+        frontend_served()
     else:
         fail("unknown command: %s" % args.command)
 

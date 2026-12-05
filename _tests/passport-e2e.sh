@@ -49,7 +49,8 @@ fi
 # the bodies own helm lifecycle steps and call e2e_client.py for assertions.
 CORE_SCENARIOS=(install-migrate service-token login-pkce oidc refresh-rotation
                 token-redaction)
-EXTENDED_SCENARIOS=(rerender-idempotent upgrade-content-change admin-credential)
+EXTENDED_SCENARIOS=(rerender-idempotent upgrade-content-change admin-credential
+                    celery-messages registration-activation frontend-served)
 
 scenario_install_migrate() {
   python3 "$SCRIPT_DIR/e2e_client.py" install-migrate
@@ -108,6 +109,20 @@ scenario_admin_credential() {
   log "admin-password unchanged across upgrade (length=${#after})"
   PASSPORT_ADMIN_PASSWORD="$after" \
     python3 "$SCRIPT_DIR/e2e_client.py" admin-credential
+}
+
+scenario_celery_messages() {
+  start_mailpit_port_forward
+  python3 "$SCRIPT_DIR/e2e_client.py" celery-messages
+}
+
+scenario_registration_activation() {
+  start_mailpit_port_forward
+  python3 "$SCRIPT_DIR/e2e_client.py" registration-activation
+}
+
+scenario_frontend_served() {
+  python3 "$SCRIPT_DIR/e2e_client.py" frontend-served
 }
 
 selected_scenarios() {

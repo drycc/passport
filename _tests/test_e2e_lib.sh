@@ -12,7 +12,8 @@
 #     E2E_REUSE=1, otherwise drycc-passport-e2e-<pid>-<epoch>.
 #   - cleanup deletes only the named cluster (never a blanket
 #     `kind delete clusters`) and only $E2E_TMP; E2E_KEEP/E2E_REUSE
-#     suppress the deletions they must suppress.
+#     suppress the deletions they must suppress; the Mailpit port-forward
+#     process is killed too.
 #   - passport-e2e.sh --list matches the scenario registry for both
 #     PROFILE=core and PROFILE=extended, and unknown scenarios fail.
 #   - latest_upgrade_job picks the highest numeric revision suffix from
@@ -198,6 +199,35 @@ check "cleanup keeps cluster and artifacts when E2E_KEEP=1" \
 check "cleanup keeps the cluster when E2E_REUSE=1" \
   cleanup_reuse_keeps_cluster_deletes_tmp
 
+# cleanup must also kill the Mailpit port-forward. The fake forward is a
+# child of the subshell so `wait` can reap it: SIGTERM gives exit 143.
+cleanup_kills_mailpit_port_forward() {
+  : > "$KIND_LOG"
+  local dir="$TEST_TMP/cleanup-mailpit"
+  mkdir -p "$dir"
+  (
+    # shellcheck disable=SC2034  # CLUSTER/KUBECONFIG/E2E_* are read by cleanup()
+    CLUSTER=drycc-passport-e2e-mailpit
+    # shellcheck disable=SC2034
+    KUBECONFIG=""
+    E2E_TMP="$dir"
+    # shellcheck disable=SC2034
+    E2E_REUSE=0
+    # shellcheck disable=SC2034
+    E2E_KEEP=0
+    sleep 5 &
+    local pid=$!
+    # shellcheck disable=SC2034  # read by cleanup()
+    MAILPIT_PORT_FORWARD_PID=$pid
+    cleanup
+    wait "$pid" 2> /dev/null
+    [ "$?" -eq 143 ]
+  )
+}
+
+check "cleanup kills the Mailpit port-forward" \
+  cleanup_kills_mailpit_port_forward
+
 # ------------------------------------------------------------- orchestrator
 
 # The orchestrator must list the registered core scenarios, and must
@@ -217,7 +247,7 @@ orchestrator_extended_list_ok() {
     2> /dev/null)
   status=$?
   [ "$status" -eq 0 ] || return 1
-  [ "$out" = $'install-migrate\nservice-token\nlogin-pkce\noidc\nrefresh-rotation\ntoken-redaction\nrerender-idempotent\nupgrade-content-change\nadmin-credential' ]
+  [ "$out" = $'install-migrate\nservice-token\nlogin-pkce\noidc\nrefresh-rotation\ntoken-redaction\nrerender-idempotent\nupgrade-content-change\nadmin-credential\ncelery-messages\nregistration-activation\nfrontend-served' ]
 }
 
 orchestrator_unknown_scenario_fails() {

@@ -12,6 +12,17 @@ database:
 valkey:
   enabled: false
 
+# Install-time environment for both the API and the Celery worker. Mailpit
+# (_tests/deps.yaml) captures activation emails and Celery message
+# notifications; registration must be enabled for the activation flow.
+environment:
+  EMAIL_HOST: mailpit.drycc.svc
+  EMAIL_PORT: "1025"
+  EMAIL_USE_TLS: "false"
+  DEFAULT_FROM_EMAIL: e2e@example.test
+  REGISTRATION_ENABLED: "true"
+  ADMIN_ENABLED: "true"
+
 global:
   platformDomain: example.test
   certManagerEnabled: false

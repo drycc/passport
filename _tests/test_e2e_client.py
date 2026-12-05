@@ -668,5 +668,131 @@ class UpgradeJobSelectionTest(unittest.TestCase):
                 [self._job("drycc-passport-job-upgrade")])
 
 
+class MailpitMessagesTest(unittest.TestCase):
+    """Mailpit GET /api/v1/messages returns {"total", "unread", "messages":
+    [...]} with the newest message first; the mail scenarios select a
+    message by subject (and optionally recipient) from that listing."""
+
+    DOC = {
+        "total": 2,
+        "unread": 2,
+        "tags": [],
+        "messages": [
+            {"ID": "new-id", "Subject": "[System] e2e message", "Size": 900,
+             "From": {"Name": "", "Address": "e2e@example.test"},
+             "To": [{"Name": "", "Address": "admin@email.com"}]},
+            {"ID": "old-id", "Subject": "Activate your account.", "Size": 500,
+             "From": {"Name": "", "Address": "e2e@example.test"},
+             "To": [{"Name": "", "Address": "e2euser@example.test"}]},
+        ],
+        "messages_count": 2,
+        "start": 0,
+    }
+
+    def test_extracts_message_summaries(self):
+        items = e2e_client.mailpit_message_items(self.DOC)
+        self.assertEqual([m["ID"] for m in items], ["new-id", "old-id"])
+
+    def test_newest_first_order_preserved(self):
+        items = e2e_client.mailpit_message_items(self.DOC)
+        self.assertEqual(items[0]["Subject"], "[System] e2e message")
+
+    def test_empty_messages_list_accepted(self):
+        doc = {"total": 0, "unread": 0, "messages": [], "messages_count": 0}
+        self.assertEqual(e2e_client.mailpit_message_items(doc), [])
+
+    def test_other_shapes_rejected(self):
+        for bad in ({}, {"messages": "not-a-list"}, {"error": "nope"},
+                    [], "text", 7):
+            with self.assertRaises(ValueError):
+                e2e_client.mailpit_message_items(bad)
+
+    def test_item_without_id_rejected(self):
+        doc = {"messages": [{"Subject": "no id"}]}
+        with self.assertRaises(ValueError):
+            e2e_client.mailpit_message_items(doc)
+
+    def test_select_by_subject(self):
+        items = e2e_client.mailpit_message_items(self.DOC)
+        item = e2e_client.select_mailpit_message(items, "e2e message")
+        self.assertEqual(item["ID"], "new-id")
+
+    def test_select_by_subject_and_recipient(self):
+        items = e2e_client.mailpit_message_items(self.DOC)
+        item = e2e_client.select_mailpit_message(
+            items, "Activate your account.",
+            to_address="e2euser@example.test")
+        self.assertEqual(item["ID"], "old-id")
+
+    def test_select_recipient_mismatch_rejected(self):
+        items = e2e_client.mailpit_message_items(self.DOC)
+        with self.assertRaises(ValueError):
+            e2e_client.select_mailpit_message(
+                items, "Activate your account.",
+                to_address="someone-else@example.test")
+
+    def test_select_no_match_rejected(self):
+        items = e2e_client.mailpit_message_items(self.DOC)
+        with self.assertRaises(ValueError):
+            e2e_client.select_mailpit_message(items, "no such subject")
+
+
+class FirstUrlTest(unittest.TestCase):
+    """The activation email carries its link on a line of its own; the
+    scenario replays the URL path against the port-forward, so extraction
+    must be exact and must fail loudly when no URL exists."""
+
+    def test_activation_link_on_own_line(self):
+        text = ("Hi e2euser,\n\n"
+                "Please click on the link below to confirm your registration:"
+                "\n\nhttp://drycc.example.test/user/activate/MQ/abc-123/\n")
+        self.assertEqual(
+            e2e_client.first_url(text),
+            "http://drycc.example.test/user/activate/MQ/abc-123/")
+
+    def test_first_of_multiple_urls(self):
+        text = ("visit https://a.example.test/first then "
+                "https://b.example.test/second")
+        self.assertEqual(e2e_client.first_url(text),
+                         "https://a.example.test/first")
+
+    def test_trailing_sentence_punctuation_stripped(self):
+        text = "Confirm at http://drycc.example.test/user/activate/MQ/tok/."
+        self.assertEqual(
+            e2e_client.first_url(text),
+            "http://drycc.example.test/user/activate/MQ/tok/")
+
+    def test_no_url_rejected(self):
+        for bad in ("", "no links here", None):
+            with self.assertRaises(ValueError):
+                e2e_client.first_url(bad)
+
+
+class FrontendAssetPathsTest(unittest.TestCase):
+    """The built index.html shell references hashed /assets/... files; the
+    frontend scenario fetches one of them through the same Host header."""
+
+    SHELL = ('<!doctype html><html><head>'
+             '<script type="module" crossorigin '
+             'src="/assets/index-Bx7k2pQa.js"></script>'
+             '<link rel="stylesheet" crossorigin '
+             'href="/assets/index-D9rLm3xY.css">'
+             '</head><body><div id="app"></div></body></html>')
+
+    def test_extracts_hashed_assets(self):
+        self.assertEqual(e2e_client.frontend_asset_paths(self.SHELL),
+                         ["/assets/index-Bx7k2pQa.js",
+                          "/assets/index-D9rLm3xY.css"])
+
+    def test_ignores_non_asset_references(self):
+        markup = ('<script src="/src/main.ts"></script>'
+                  '<a href="https://example.test/page">x</a>'
+                  '<img src="/logo.png">')
+        self.assertEqual(e2e_client.frontend_asset_paths(markup), [])
+
+    def test_empty_shell_yields_empty_list(self):
+        self.assertEqual(e2e_client.frontend_asset_paths(""), [])
+
+
 if __name__ == "__main__":
     unittest.main()

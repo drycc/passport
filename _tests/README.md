@@ -12,8 +12,8 @@ scenarios against the deployed service.
 | `e2e_lib.sh` | Shared helpers: logging, `require_cmd`, `wait_for`, cluster naming, kind/image/install helpers, diagnostics, cleanup |
 | `test_e2e_lib.sh` | Host-bash unit test for the harness itself (fake binaries, no cluster) |
 | `e2e_client.py` | Stdlib-only Python client driving scenario assertions |
-| `deps.yaml` | PostgreSQL and Valkey fixtures (namespace `drycc`) |
-| `values.yaml` | External-dependency chart values, including the full `initApplications` seed |
+| `deps.yaml` | PostgreSQL, Valkey, and Mailpit fixtures (namespace `drycc`) |
+| `values.yaml` | External-dependency chart values, the full `initApplications` seed, and the install-time `environment` (Mailpit SMTP, registration enabled) |
 | `values-upgrade.yaml` | Upgrade values: explicit `DRYCC_DEBUG=False` plus the `e2e-upgrade` application; dependency URLs unchanged |
 
 ## Prerequisites
@@ -31,8 +31,9 @@ Pinned versions, asserted at preflight or pinned in fixtures:
 - kind `$KIND_VERSION` (default `v0.32.0`); a different installed version
   fails preflight unless `KIND_VERSION` matches it
 - helm v4 (asserted at preflight)
-- PostgreSQL `docker.io/library/postgres:17-alpine` and Valkey
-  `docker.io/valkey/valkey:8-alpine` (`deps.yaml`, preloaded into the node)
+- PostgreSQL `docker.io/library/postgres:17-alpine`, Valkey
+  `docker.io/valkey/valkey:8-alpine`, and Mailpit
+  `docker.io/axllent/mailpit:v1.34.1` (`deps.yaml`, preloaded into the node)
 - `python-dev:latest` and the built `passport:$VERSION` image are preloaded;
   after loading, every required `repository:tag` is asserted with `crictl
   images` inside the run's control-plane container
@@ -91,6 +92,24 @@ Extended profile (adds to core):
 - `admin-credential` — reads `admin-password` from `passport-creds` before
   and after a `values-upgrade.yaml` upgrade, asserts equality, and logs in
   with it (an authenticated `GET /user/tokens` proves the session).
+- `celery-messages` — requests a `passport:message` client-credentials
+  token for the `e2e-service` application, `POST /messages/` (201), and
+  asserts `GET /messages/` is 405 (POST-only service contract). The
+  `Message` post_save signal enqueues `send_notification`; the admin user
+  has no `MessagePreference`, so the Celery worker sends email through
+  `EMAIL_HOST` (Mailpit). The scenario polls Mailpit's
+  `GET /api/v1/messages` with a bounded timeout and asserts the
+  notification arrives addressed to the message user.
+- `registration-activation` — `POST /user/registration/` with `username`,
+  `email`, `password1`, `password2`, and the scraped CSRF token. The user
+  is created inactive and an activation email is sent; the scenario polls
+  Mailpit, extracts the activation URL from the text body, and replays
+  its path against the API port-forward with the platform `Host` header
+  (the email host does not carry the forward's port). It then asserts the
+  user is active and logs in with the new credentials.
+- `frontend-served` — `GET /` returns the built HTML shell (200); a
+  referenced hashed `/assets/...` file is fetched with the same `Host`
+  header and must return 200 with a non-empty body.
 
 Scenarios share one cluster per orchestrator run; the cluster is only
 reinstalled when the image tag changes.
@@ -101,16 +120,27 @@ chart's `PLATFORM_DOMAIN=example.test` restricts Django's `ALLOWED_HOSTS`.
 The forward binds to a single API Pod, so the upgrade scenarios re-establish
 it (`restart_port_forward`) after each rollout.
 
+The mail scenarios (`celery-messages`, `registration-activation`) also
+start a Mailpit port-forward on `http://127.0.0.1:18025`
+(`start_mailpit_port_forward`, reused if already live); `cleanup` kills it
+at exit. Mailpit's SMTP listener (`mailpit.drycc.svc:1025`) is wired
+through the base `values.yaml` `environment` (`EMAIL_HOST`, `EMAIL_PORT`,
+`EMAIL_USE_TLS=false`, `DEFAULT_FROM_EMAIL`), so both the API (activation
+emails) and the Celery worker (message notifications) deliver into it.
+`REGISTRATION_ENABLED=true` enables the registration flow. Mail contents
+are never printed wholesale; the client logs only message IDs, subjects,
+and lengths.
+
 ## Failure artifacts
 
 When a scenario fails, diagnostics are collected under `$E2E_TMP/diagnostics`
 (`E2E_TMP` is a fresh `mktemp -d` per run; its path is printed by the
 harness): cluster-wide objects, pods, events, the upgrade Job description
-and logs, API and Celery logs, and `passport-creds` key names with base64
-lengths — never secret values. The directory is removed at exit unless
-`E2E_KEEP=1`. With `E2E_KEEP=1` the cluster, kubeconfig, and artifacts
-remain for manual inspection — delete the cluster afterwards with
-`kind delete cluster --name <cluster>`.
+and logs, API, Celery, and Mailpit logs, and `passport-creds` key names
+with base64 lengths — never secret values. The directory is removed at
+exit unless `E2E_KEEP=1`. With `E2E_KEEP=1` the cluster, kubeconfig, and
+artifacts remain for manual inspection — delete the cluster afterwards
+with `kind delete cluster --name <cluster>`.
 
 ## Reinstalling after an image tag or values change
 

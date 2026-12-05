@@ -53,6 +53,7 @@ e2e_cluster_name() {
 KIND_VERSION=${KIND_VERSION:-v0.32.0}
 E2E_POSTGRES_IMAGE="docker.io/library/postgres:17-alpine"
 E2E_VALKEY_IMAGE="docker.io/valkey/valkey:8-alpine"
+E2E_MAILPIT_IMAGE="docker.io/axllent/mailpit:v1.34.1"
 
 # Container runtime kind talks to; mirrors the orchestrator's provider choice.
 container_runtime() {
@@ -121,6 +122,7 @@ preload_images() {
     "$DEV_REGISTRY/drycc/python-dev:latest"
     "$E2E_POSTGRES_IMAGE"
     "$E2E_VALKEY_IMAGE"
+    "$E2E_MAILPIT_IMAGE"
   )
   local image archive
   for image in "${images[@]}"; do
@@ -147,6 +149,7 @@ assert_node_images() {
     "$DEV_REGISTRY/drycc/python-dev:latest"
     "$E2E_POSTGRES_IMAGE"
     "$E2E_VALKEY_IMAGE"
+    "$E2E_MAILPIT_IMAGE"
   )
   local image repo tag
   for image in "${images[@]}"; do
@@ -174,11 +177,12 @@ build_and_load() {
 }
 
 install_deps() {
-  log "install PostgreSQL and Valkey fixtures"
+  log "install PostgreSQL, Valkey, and Mailpit fixtures"
   kubectl create namespace drycc --dry-run=client -o yaml | kubectl apply -f -
   kubectl apply -f "$SCRIPT_DIR/deps.yaml"
   kubectl -n drycc rollout status deployment/postgres --timeout=180s
   kubectl -n drycc rollout status deployment/valkey --timeout=180s
+  kubectl -n drycc rollout status deployment/mailpit --timeout=180s
 }
 
 install_passport() {
@@ -317,6 +321,23 @@ restart_port_forward() {
   start_port_forward
 }
 
+# start_mailpit_port_forward: expose the Mailpit HTTP API for the mail
+# scenarios only. Idempotent: a live forward from an earlier scenario is
+# reused; cleanup kills it at exit.
+start_mailpit_port_forward() {
+  if [ -n "${MAILPIT_PORT_FORWARD_PID:-}" ] \
+    && kill -0 "$MAILPIT_PORT_FORWARD_PID" 2> /dev/null; then
+    return 0
+  fi
+  log "port-forward Mailpit API"
+  kubectl -n drycc port-forward service/mailpit 18025:8025 > /dev/null 2>&1 &
+  MAILPIT_PORT_FORWARD_PID=$!
+  export MAILPIT_URL=${MAILPIT_URL:-http://127.0.0.1:18025}
+  if ! wait_for 60 curl -fsS "$MAILPIT_URL/api/v1/messages" > /dev/null; then
+    fail "Mailpit API did not become reachable at $MAILPIT_URL"
+  fi
+}
+
 prepare_environment() {
   require_cmd podman kubectl helm git curl python3
   setup_kind
@@ -360,6 +381,8 @@ dump_diagnostics() {
       --all-containers --tail=300 > "$dir/api.log" 2>&1
     kubectl -n drycc logs deployment/drycc-passport-celery \
       --all-containers --tail=300 > "$dir/celery.log" 2>&1
+    kubectl -n drycc logs deployment/mailpit \
+      --tail=100 > "$dir/mailpit.log" 2>&1
     # Secret key names and base64 lengths only; never values.
     # shellcheck disable=SC2016  # go-template expressions must not expand in the shell
     kubectl -n drycc get secret passport-creds \
@@ -376,6 +399,10 @@ cleanup() {
   if [ -n "${PORT_FORWARD_PID:-}" ]; then
     kill "$PORT_FORWARD_PID" 2> /dev/null
     PORT_FORWARD_PID=
+  fi
+  if [ -n "${MAILPIT_PORT_FORWARD_PID:-}" ]; then
+    kill "$MAILPIT_PORT_FORWARD_PID" 2> /dev/null
+    MAILPIT_PORT_FORWARD_PID=
   fi
   if [ "${E2E_KEEP:-0}" != "1" ] && [ "${E2E_REUSE:-0}" != "1" ] && [ -n "${CLUSTER:-}" ]; then
     # Delete only the cluster this run created; never `kind delete clusters`.
