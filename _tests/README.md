@@ -182,3 +182,51 @@ the Jobs on a reused cluster (`E2E_REUSE=1`):
 ```bash
 kubectl -n drycc get jobs -l component=drycc-passport-job-upgrade
 ```
+
+## Verification record
+
+Full local verification on 2026-12-06 at commit `994db99`
+(branch `feat/passport-e2e`), on a 16-CPU / ~61 GiB Linux runner:
+
+- kind `v0.32.0`, node image `kindest/node:v1.36.1` (Kubernetes v1.36.1)
+- helm `v4.2.0`, kubectl client `v1.36.1`, podman `5.8.1`
+- Images preloaded into the node: `passport:git-994db99` (built from the
+  tree), `python-dev:latest`, `docker.io/library/postgres:17-alpine`,
+  `docker.io/valkey/valkey:8-alpine`, `docker.io/axllent/mailpit:v1.34.1`
+
+Exact commands (each e2e run created and deleted its own fresh kind cluster):
+
+```bash
+export PATH=/tmp/opencode/bin:$PATH
+export KIND_EXPERIMENTAL_PROVIDER=podman
+export DEV_REGISTRY=registry.drycc.cc
+export CODENAME=trixie
+PROFILE=core _tests/passport-e2e.sh       # 6/6 PASS, exit 0
+PROFILE=extended _tests/passport-e2e.sh   # 12/12 PASS, exit 0
+DEV_REGISTRY=registry.drycc.cc CODENAME=trixie make test   # PASS, exit 0
+```
+
+`make test` runs only `test-style` (flake8 + shellcheck, both clean) and
+`test-unit` (197 Django tests, `OK (skipped=1)`); e2e is not part of it.
+
+Scenario durations (seconds, measured from the run logs; the shared setup —
+cluster creation, image build/load, fixture and chart install — runs before
+the scenario loop and took ~294 s in the core run and ~97 s in the extended
+run, whose image build was cached):
+
+| Scenario | Core run | Extended run |
+| --- | --- | --- |
+| `install-migrate` | 0.3 | 0.3 |
+| `service-token` | 0.5 | 0.5 |
+| `login-pkce` | 1.8 | 1.8 |
+| `oidc` | 0.9 | 0.8 |
+| `refresh-rotation` | 1.7 | 1.8 |
+| `token-redaction` | 0.6 | 0.6 |
+| `rerender-idempotent` | — | 9.2 |
+| `upgrade-content-change` | — | 35.5 |
+| `admin-credential` | — | 9.7 |
+| `celery-messages` | — | 4.4 |
+| `registration-activation` | — | 0.6 |
+| `frontend-served` | — | <0.1 |
+
+Total wall time: core ~300 s, extended ~163 s, `make test` ~212 s.

@@ -1,7 +1,7 @@
 # Passport Component E2E Design
 
 **Date:** 2026-12-05
-**Status:** Not implemented
+**Status:** Implemented
 
 ## 1. Purpose
 
@@ -25,9 +25,9 @@ and should not be duplicated.
 
 The remaining risk is runtime drift that unit tests cannot see:
 
-- The chart's `drycc-passport-job-upgrade` Job runs `migrate`,
-  `createadminuser`, and `create_oauth2_application`; no test proves the Job
-  succeeds under `helm install --wait` or after an upgrade.
+- The chart's revision-suffixed `drycc-passport-job-upgrade-<revision>` Job
+  runs `migrate`, `createadminuser`, and `create_oauth2_application`; no test
+  proves the Job succeeds under `helm install --wait` or after an upgrade.
 - The RFC 9700 migration design (§ 7) explicitly requires fresh install,
   unchanged re-render, and changed-content upgrade verification, and states that
   static template inspection is not sufficient.
@@ -162,7 +162,11 @@ The chart runs in external-dependencies mode:
 The chart's own upgrade Job is the seed path. The suite does not run
 `manage.py` to create users or applications:
 
-1. Wait for `job/drycc-passport-job-upgrade` to complete.
+1. Wait for the upgrade Job to complete. The Job is named
+   `drycc-passport-job-upgrade-<release revision>`, so every install or
+   upgrade creates a fresh Job; the suite discovers the latest one by its
+   stable `component=drycc-passport-job-upgrade` label and the numeric
+   revision suffix.
 2. Read `passport-creds` for `admin-username`, `admin-password`, the test
    application key/secret, and the `oidc-rsa-private-key` presence.
 3. Use those credentials for the HTTP scenarios.
@@ -205,14 +209,18 @@ The chart's own upgrade Job is the seed path. The suite does not run
 **Extended profile (main/tag/cron)**
 
 7. `rerender-idempotent`
-   - Render the same values twice and assert stable output.
-   - Run `helm upgrade` with unchanged content and assert the release stays
-     healthy.
+   - Render the same values twice and compare only the non-Secret resources:
+     the `passport-creds` Secret regenerates the OIDC RSA key and its random
+     values on every render, so its document is stripped before the diff and
+     the remaining manifests must be byte-identical.
+   - Run `helm upgrade` with unchanged content and assert the new revision's
+     Job completes and the release stays healthy.
 8. `upgrade-content-change`
    - Change an `initApplications` entry and an environment value, then
      `helm upgrade --wait`.
-   - Assert a new revision Job runs the migration and application seed, and that
-     old Pods serve until new Pods are Ready.
+   - Assert a new revision-suffixed Job (`drycc-passport-job-upgrade-<revision>`,
+     distinct from the install Job) runs the migration and application seed,
+     and that old Pods serve until new Pods are Ready.
 9. `admin-credential`
    - Assert a blank `adminPassword` produces a random secret on first install.
    - Upgrade and assert the existing admin password is unchanged.
@@ -223,7 +231,10 @@ The chart's own upgrade Job is the seed path. The suite does not run
     - Trigger a notification and assert Mailpit receives it.
 11. `registration-activation`
     - With registration enabled, register a user, read the activation link from
-      Mailpit, activate, and log in.
+      Mailpit, activate, and log in. Activation now succeeds: the registration
+      view previously re-saved the form after mailing the token, re-salting the
+      password and invalidating the emailed activation token; the view now
+      redirects without re-saving, so the mailed link activates the user.
 12. `frontend-served`
     - Assert `/` returns the built frontend shell and that a hashed static asset
       returns 200.
