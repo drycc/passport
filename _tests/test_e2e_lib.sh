@@ -204,7 +204,7 @@ orchestrator_list_ok() {
   out=$(E2E_KEEP=1 bash "$SCRIPT_DIR/passport-e2e.sh" --list 2> /dev/null)
   status=$?
   [ "$status" -eq 0 ] || return 1
-  [ "$out" = $'install-migrate\nservice-token\nlogin-pkce' ]
+  [ "$out" = $'install-migrate\nservice-token\nlogin-pkce\noidc\nrefresh-rotation\ntoken-redaction' ]
 }
 
 orchestrator_unknown_scenario_fails() {

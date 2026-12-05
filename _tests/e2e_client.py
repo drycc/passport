@@ -32,6 +32,7 @@ import os
 import secrets
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -187,6 +188,116 @@ def parse_hidden_form(markup):
 
 # Backward-compatible alias for the original helper name.
 hidden_inputs = parse_hidden_form
+
+
+# Exact key set exposed by GET /user/tokens; keep in sync with
+# api.serializers.UserTokensSerializer.Meta.fields. Any other key (notably
+# a raw token value) means the redaction contract is broken.
+TOKEN_LIST_KEYS = frozenset(
+    ["id", "application", "expires", "scope", "created", "updated"])
+
+# PKCS#1 v1.5 DigestInfo prefix for SHA-256 (RFC 8017 section 9.2). The
+# encoded message is 0x00 || 0x01 || 0xff.. || 0x00 || prefix || digest.
+SHA256_DIGEST_INFO_PREFIX = bytes.fromhex(
+    "3031300d060960864801650304020105000420")
+
+
+def b64url_decode(segment):
+    """Decode one unpadded base64url JWT/JWK segment to bytes."""
+    padding = "=" * (-len(segment) % 4)
+    return base64.urlsafe_b64decode(segment + padding)
+
+
+def select_jwks_key(jwks, kid):
+    """Return the single JWKS key whose kid matches the JWT header.
+
+    Raises ValueError when the document has no keys list, no key matches,
+    or more than one key matches; an ambiguous key set must never silently
+    pick a key.
+    """
+    keys = jwks.get("keys") if isinstance(jwks, dict) else None
+    if not isinstance(keys, list):
+        raise ValueError("JWKS document has no keys list")
+    matches = [key for key in keys
+               if isinstance(key, dict) and key.get("kid") == kid]
+    if len(matches) != 1:
+        raise ValueError("expected exactly one JWKS key with kid %r, "
+                         "found %d" % (kid, len(matches)))
+    return matches[0]
+
+
+def verify_rs256(signing_input, signature, n, e):
+    """Verify an RS256 signature with stdlib-only RSA (no crypto dependency).
+
+    signing_input is the ASCII "header.payload" bytes, signature the raw
+    decoded signature bytes, and n/e the unpadded base64url modulus and
+    exponent from JWKS. Returns True only when m = signature^e mod n
+    reproduces the full PKCS#1 v1.5 encoded block for SHA-256.
+    """
+    modulus = int.from_bytes(b64url_decode(n), "big")
+    exponent = int.from_bytes(b64url_decode(e), "big")
+    sig_int = int.from_bytes(signature, "big")
+    if modulus <= 0 or exponent <= 0 or sig_int >= modulus:
+        return False
+    k = (modulus.bit_length() + 7) // 8
+    if len(signature) != k:
+        return False
+    digest_info = SHA256_DIGEST_INFO_PREFIX + hashlib.sha256(
+        signing_input).digest()
+    if k < len(digest_info) + 11:
+        return False
+    encoded = pow(sig_int, exponent, modulus).to_bytes(k, "big")
+    expected = (b"\x00\x01" + b"\xff" * (k - len(digest_info) - 3)
+                + b"\x00" + digest_info)
+    return encoded == expected
+
+
+def jwt_parts(token):
+    """Split a compact JWS into (header, claims, signing_input, signature).
+
+    signing_input is the exact ASCII bytes that were signed; signature is
+    the raw decoded bytes. Raises ValueError for malformed tokens.
+    """
+    parts = token.split(".")
+    if len(parts) != 3 or not all(parts):
+        raise ValueError("token is not a three-part compact JWS")
+    try:
+        header = json.loads(b64url_decode(parts[0]))
+        claims = json.loads(b64url_decode(parts[1]))
+    except (ValueError, TypeError) as err:
+        raise ValueError("token header/payload is not valid JSON: %s" % err)
+    if not isinstance(header, dict) or not isinstance(claims, dict):
+        raise ValueError("token header/payload is not a JSON object")
+    signing_input = (parts[0] + "." + parts[1]).encode("ascii")
+    return header, claims, signing_input, b64url_decode(parts[2])
+
+
+def token_list_items(doc):
+    """Extract token rows from GET /user/tokens.
+
+    Accepts the DRF paginated shape ({"count", "results", ...}) or a bare
+    list; raises ValueError for anything else so a malformed response can
+    never pass the redaction assertions vacuously.
+    """
+    if isinstance(doc, list):
+        items = doc
+    elif isinstance(doc, dict) and isinstance(doc.get("results"), list):
+        items = doc["results"]
+    else:
+        raise ValueError("token list response is neither a bare list nor "
+                         "a paginated results document")
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("token list item is not a JSON object")
+    return items
+
+
+def check_token_item_keys(item):
+    """Raise ValueError unless the item's keys are exactly TOKEN_LIST_KEYS."""
+    keys = set(item)
+    if keys != TOKEN_LIST_KEYS:
+        raise ValueError("token item keys %s differ from the redacted set %s"
+                         % (sorted(keys), sorted(TOKEN_LIST_KEYS)))
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -649,6 +760,169 @@ def login_pkce():
     print("PASS login-pkce")
 
 
+def oidc():
+    """OIDC discovery, JWKS-verified RS256 ID token, and userinfo.
+
+    The ID token signature is verified with pow()-based RSA against the
+    JWKS key selected by the token header's kid; no crypto dependency.
+    Token values are never printed, only lengths and claim names.
+    """
+    nonce = secrets.token_urlsafe(16)
+    tokens = authorize_and_token(E2E_SCOPES, nonce=nonce)
+    if tokens["nonce"] != nonce:
+        fail("authorize_and_token did not preserve the requested nonce")
+    client_id, _ = _e2e_credentials()
+    client = Client(PASSPORT_URL)
+
+    status, discovery = client.json(
+        "GET", "/oauth/.well-known/openid-configuration")
+    if status != 200:
+        fail("GET openid-configuration returned %s" % status)
+    issuer = discovery.get("issuer")
+    jwks_uri = discovery.get("jwks_uri")
+    if not issuer or not jwks_uri:
+        fail("openid-configuration lacks issuer or jwks_uri")
+    ok("discovery returned 200 (issuer=%s)" % issuer)
+
+    jwks_path = urllib.parse.urlsplit(jwks_uri).path
+    status, jwks = client.json("GET", jwks_path)
+    if status != 200:
+        fail("GET %s returned %s" % (jwks_path, status))
+
+    try:
+        header, claims, signing_input, signature = jwt_parts(tokens["id_token"])
+    except ValueError as err:
+        fail("ID token parse failed: %s" % err)
+    if header.get("alg") != "RS256":
+        fail("ID token alg is %r, expected RS256" % header.get("alg"))
+    try:
+        key = select_jwks_key(jwks, header.get("kid"))
+    except ValueError as err:
+        fail("JWKS key selection failed: %s" % err)
+    if not verify_rs256(signing_input, signature, key["n"], key["e"]):
+        fail("ID token RS256 signature failed against JWKS kid %s"
+             % header.get("kid"))
+    ok("ID token RS256 signature verified (kid=%s, length=%d)"
+       % (header.get("kid"), len(tokens["id_token"])))
+
+    if claims.get("iss") != issuer:
+        fail("ID token iss %r differs from discovery issuer %r"
+             % (claims.get("iss"), issuer))
+    aud = claims.get("aud")
+    audiences = aud if isinstance(aud, list) else [aud]
+    if client_id not in audiences:
+        fail("ID token aud does not contain the e2e client_id")
+    exp = claims.get("exp")
+    if not isinstance(exp, (int, float)) or exp <= time.time():
+        fail("ID token exp is missing or already past: %r" % exp)
+    if not claims.get("sub"):
+        fail("ID token has no sub claim")
+    if claims.get("nonce") != nonce:
+        fail("ID token nonce does not match the authorization request")
+    ok("ID token claims verified (iss, aud, exp, sub, exact nonce)")
+
+    status, body = client.get(
+        "/oauth/userinfo/",
+        headers={"Authorization": "Bearer %s" % tokens["access_token"]})
+    if status != 200:
+        fail("GET /oauth/userinfo/ returned %s: %s" % (status, body[:200]))
+    try:
+        userinfo = json.loads(body)
+    except ValueError:
+        fail("userinfo response is not JSON")
+    if userinfo.get("sub") != claims["sub"]:
+        fail("userinfo sub differs from the ID token sub")
+    ok("GET /oauth/userinfo/ returned 200 (sub matches ID token)")
+    print("PASS oidc")
+
+
+def refresh_rotation():
+    """Refresh rotation, replay rejection, revocation, and post-revoke failure.
+
+    The deployment sets ROTATE_REFRESH_TOKEN, REFRESH_TOKEN_REUSE_PROTECTION,
+    and a zero grace period: replaying a consumed refresh token revokes the
+    whole token family, so the rotated refresh token must also stop working.
+    """
+    tokens = authorize_and_token(E2E_SCOPES)
+    client_id, client_secret = _e2e_credentials()
+    client = Client(PASSPORT_URL)
+    old_access = tokens["access_token"]
+    old_refresh = tokens["refresh_token"]
+
+    def refresh(refresh_token):
+        return client.json("POST", "/oauth/token/", fields={
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token,
+            "client_id": client_id,
+            "client_secret": client_secret,
+        })
+
+    status, doc = refresh(old_refresh)
+    if status != 200:
+        fail("refresh request returned %s (error=%s)"
+             % (status, doc.get("error")))
+    new_access = doc.get("access_token")
+    new_refresh = doc.get("refresh_token")
+    if not new_access or not new_refresh:
+        fail("refresh response lacks access_token or refresh_token")
+    if new_access == old_access:
+        fail("rotated access token equals the old access token")
+    if new_refresh == old_refresh:
+        fail("rotated refresh token equals the old refresh token")
+    ok("refresh rotated both tokens (access length=%d, refresh length=%d)"
+       % (len(new_access), len(new_refresh)))
+
+    status, doc = refresh(old_refresh)
+    if status != 400 or doc.get("error") != "invalid_grant":
+        fail("replayed refresh token: expected 400 invalid_grant, got %s %s"
+             % (status, doc.get("error")))
+    ok("replayed refresh token rejected (400 invalid_grant)")
+
+    status, body = client.post_form("/oauth/revoke_token/", {
+        "token": new_access,
+        "token_type_hint": "access_token",
+        "client_id": client_id,
+        "client_secret": client_secret,
+    })
+    if status != 200:
+        fail("revoke_token returned %s: %s" % (status, body[:200]))
+    ok("current access token revoked via /oauth/revoke_token/ (200)")
+
+    status, doc = refresh(new_refresh)
+    if status != 400 or doc.get("error") != "invalid_grant":
+        fail("refresh after revocation: expected 400 invalid_grant, got %s %s"
+             % (status, doc.get("error")))
+    ok("refresh after revocation rejected (400 invalid_grant)")
+    print("PASS refresh-rotation")
+
+
+def token_redaction():
+    """GET /user/tokens exposes only redacted metadata, never raw tokens."""
+    tokens = authorize_and_token(E2E_SCOPES)
+    known_tokens = {tokens["access_token"], tokens["refresh_token"]}
+    client = login_session()
+    status, doc = client.json("GET", "/user/tokens")
+    if status != 200:
+        fail("GET /user/tokens returned %s" % status)
+    try:
+        items = token_list_items(doc)
+    except ValueError as err:
+        fail("GET /user/tokens shape invalid: %s" % err)
+    if not items:
+        fail("GET /user/tokens is empty; expected the issued access token")
+    for item in items:
+        try:
+            check_token_item_keys(item)
+        except ValueError as err:
+            fail(str(err))
+        for field, value in item.items():
+            if str(value) in known_tokens:
+                fail("token list field %s exposes a raw token value" % field)
+    ok("GET /user/tokens redacted (%d items, keys exactly %s)"
+       % (len(items), sorted(TOKEN_LIST_KEYS)))
+    print("PASS token-redaction")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -658,6 +932,12 @@ def main():
                    help="assert client-credentials tokens and scope rejection")
     sub.add_parser("login-pkce",
                    help="assert authorization-code + S256 PKCE login flow")
+    sub.add_parser("oidc",
+                   help="assert OIDC discovery, ID token, and userinfo")
+    sub.add_parser("refresh-rotation",
+                   help="assert refresh rotation, replay, and revocation")
+    sub.add_parser("token-redaction",
+                   help="assert /user/tokens never exposes raw tokens")
     args = parser.parse_args()
     if args.command == "install-migrate":
         cmd_install_migrate()
@@ -665,6 +945,12 @@ def main():
         service_token()
     elif args.command == "login-pkce":
         login_pkce()
+    elif args.command == "oidc":
+        oidc()
+    elif args.command == "refresh-rotation":
+        refresh_rotation()
+    elif args.command == "token-redaction":
+        token_redaction()
     else:
         fail("unknown command: %s" % args.command)
 

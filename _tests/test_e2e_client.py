@@ -9,6 +9,7 @@ The Client tests talk to a loopback http.server fixture; no cluster or
 external service is contacted.
 """
 
+import base64
 import http.cookiejar
 import http.server
 import json
@@ -298,6 +299,174 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(method, "POST")
         self.assertEqual(urllib.parse.parse_qs(data),
                          {"grant_type": ["client_credentials"]})
+
+
+class B64urlDecodeTest(unittest.TestCase):
+    def test_decodes_unpadded_segment(self):
+        # "hello" base64url-encoded without padding.
+        self.assertEqual(e2e_client.b64url_decode("aGVsbG8"), b"hello")
+
+    def test_decodes_urlsafe_alphabet(self):
+        raw = bytes([0xfb, 0xff, 0xfe])
+        segment = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+        self.assertEqual(e2e_client.b64url_decode(segment), raw)
+
+
+class JwksKeySelectionTest(unittest.TestCase):
+    """The ID token header carries a kid; the matching JWKS key must be
+    selected even when the document publishes several keys."""
+
+    JWKS = {"keys": [
+        {"kty": "RSA", "kid": "old-key", "n": "AQAB", "e": "AQAB"},
+        {"kty": "RSA", "kid": "current-key", "n": "sXchDaQebHnPiG0w",
+         "e": "AQAB"},
+        {"kty": "EC", "kid": "ec-key", "crv": "P-256"},
+    ]}
+
+    def test_selects_matching_kid(self):
+        key = e2e_client.select_jwks_key(self.JWKS, "current-key")
+        self.assertEqual(key["kid"], "current-key")
+        self.assertEqual(key["n"], "sXchDaQebHnPiG0w")
+
+    def test_unknown_kid_rejected(self):
+        with self.assertRaises(ValueError):
+            e2e_client.select_jwks_key(self.JWKS, "no-such-kid")
+
+    def test_duplicate_kid_rejected(self):
+        jwks = {"keys": [
+            {"kty": "RSA", "kid": "dup", "n": "AQAB", "e": "AQAB"},
+            {"kty": "RSA", "kid": "dup", "n": "sXch", "e": "AQAB"},
+        ]}
+        with self.assertRaises(ValueError):
+            e2e_client.select_jwks_key(jwks, "dup")
+
+    def test_missing_keys_list_rejected(self):
+        with self.assertRaises(ValueError):
+            e2e_client.select_jwks_key({}, "current-key")
+
+
+# RFC 7515 Appendix A.2: a complete RS256 JWS with its public JWK. Used to
+# prove the pow()-based verifier without any crypto dependency.
+RFC7515_A2_SIGNING_INPUT = (
+    "eyJhbGciOiJSUzI1NiJ9."
+    "eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFt"
+    "cGxlLmNvbS9pc19yb290Ijp0cnVlfQ")
+RFC7515_A2_SIGNATURE = (
+    "cC4hiUPoj9Eetdgtv3hF80EGrhuB__dzERat0XF9g2VtQgr9PJbu3XOiZj5RZmh7"
+    "AAuHIm4Bh-0Qc_lF5YKt_O8W2Fp5jujGbds9uJdbF9CUAr7t1dnZcAcQjbKBYNX4"
+    "BAynRFdiuB--f_nZLgrnbyTyWzO75vRK5h6xBArLIARNPvkSjtQBMHlb1L07Qe7K"
+    "0GarZRmB_eSN9383LcOLn6_dO--xi12jzDwusC-eOkHWEsqtFZESc6BfI7noOPqv"
+    "hJ1phCnvWh6IeYI2w9QOYEUipUTI8np6LbgGY9Fs98rqVt5AXLIhWkWywlVmtVrB"
+    "p0igcN_IoypGlUPQGe77Rw")
+RFC7515_A2_N = (
+    "ofgWCuLjybRlzo0tZWJjNiuSfb4p4fAkd_wWJcyQoTbji9k0l8W26mPddxHmfHQp-"
+    "Vaw-4qPCJrcS2mJPMEzP1Pt0Bm4d4QlL-yRT-SFd2lZS-pCgNMsD1W_YpRPEwOWvG"
+    "6b32690r2jZ47soMZo9wGzjb_7OMg0LOL-bSf63kpaSHSXndS5z5rexMdbBYUsLA9"
+    "e-KXBdQOS-UTo7WTBEMa2R2CapHg665xsmtdVMTBQY4uDZlxvb3qCo5ZwKh9kG4LT"
+    "6_I5IhlJH7aGhyxXFvUK-DWNmoudF8NAco9_h9iaGNj8q2ethFkMLs91kzk2PAcDT"
+    "W9gb54h4FRWyuXpoQ")
+RFC7515_A2_E = "AQAB"
+
+
+class Rs256VerifyTest(unittest.TestCase):
+    def test_rfc7515_a2_vector_verifies(self):
+        self.assertTrue(e2e_client.verify_rs256(
+            RFC7515_A2_SIGNING_INPUT.encode("ascii"),
+            e2e_client.b64url_decode(RFC7515_A2_SIGNATURE),
+            RFC7515_A2_N, RFC7515_A2_E))
+
+    def test_tampered_signing_input_rejected(self):
+        tampered = RFC7515_A2_SIGNING_INPUT[:-1] + (
+            "R" if RFC7515_A2_SIGNING_INPUT[-1] != "R" else "S")
+        self.assertFalse(e2e_client.verify_rs256(
+            tampered.encode("ascii"),
+            e2e_client.b64url_decode(RFC7515_A2_SIGNATURE),
+            RFC7515_A2_N, RFC7515_A2_E))
+
+    def test_tampered_signature_rejected(self):
+        signature = bytearray(e2e_client.b64url_decode(RFC7515_A2_SIGNATURE))
+        signature[-1] ^= 0x01
+        self.assertFalse(e2e_client.verify_rs256(
+            RFC7515_A2_SIGNING_INPUT.encode("ascii"), bytes(signature),
+            RFC7515_A2_N, RFC7515_A2_E))
+
+    def test_wrong_modulus_rejected(self):
+        # A different same-length modulus must fail the full-block
+        # comparison, not merely a length check.
+        other_n = ("p" if RFC7515_A2_N[0] != "p" else "q") + RFC7515_A2_N[1:]
+        self.assertFalse(e2e_client.verify_rs256(
+            RFC7515_A2_SIGNING_INPUT.encode("ascii"),
+            e2e_client.b64url_decode(RFC7515_A2_SIGNATURE),
+            other_n, RFC7515_A2_E))
+
+    def test_short_signature_rejected(self):
+        self.assertFalse(e2e_client.verify_rs256(
+            RFC7515_A2_SIGNING_INPUT.encode("ascii"), b"\x01\x02",
+            RFC7515_A2_N, RFC7515_A2_E))
+
+
+class JwtPartsTest(unittest.TestCase):
+    JWS = RFC7515_A2_SIGNING_INPUT + "." + RFC7515_A2_SIGNATURE
+
+    def test_splits_header_claims_and_signature(self):
+        header, claims, signing_input, signature = e2e_client.jwt_parts(self.JWS)
+        self.assertEqual(header, {"alg": "RS256"})
+        self.assertEqual(claims["iss"], "joe")
+        self.assertEqual(claims["exp"], 1300819380)
+        self.assertEqual(signing_input,
+                         RFC7515_A2_SIGNING_INPUT.encode("ascii"))
+        self.assertEqual(signature,
+                         e2e_client.b64url_decode(RFC7515_A2_SIGNATURE))
+
+    def test_malformed_token_rejected(self):
+        for bad in ("", "a.b", "a.b.c.d"):
+            with self.assertRaises(ValueError):
+                e2e_client.jwt_parts(bad)
+
+
+class TokenListTest(unittest.TestCase):
+    """GET /user/tokens must expose exactly the redacted serializer keys."""
+
+    ITEM = {
+        "id": 42,
+        "application": "e2e",
+        "expires": "2027-01-01T00:00:00Z",
+        "scope": "openid profile email",
+        "created": "2026-12-05T00:00:00Z",
+        "updated": "2026-12-05T00:00:00Z",
+    }
+
+    def test_exact_key_set_constant(self):
+        self.assertEqual(e2e_client.TOKEN_LIST_KEYS,
+                         {"id", "application", "expires", "scope",
+                          "created", "updated"})
+
+    def test_redacted_item_accepted(self):
+        e2e_client.check_token_item_keys(self.ITEM)
+
+    def test_raw_token_field_rejected(self):
+        item = dict(self.ITEM, token="raw-token-value")
+        with self.assertRaises(ValueError):
+            e2e_client.check_token_item_keys(item)
+
+    def test_missing_field_rejected(self):
+        item = {k: v for k, v in self.ITEM.items() if k != "scope"}
+        with self.assertRaises(ValueError):
+            e2e_client.check_token_item_keys(item)
+
+    def test_paginated_results_extracted(self):
+        doc = {"count": 1, "next": None, "previous": None,
+               "results": [self.ITEM]}
+        self.assertEqual(e2e_client.token_list_items(doc), [self.ITEM])
+
+    def test_bare_list_extracted(self):
+        self.assertEqual(e2e_client.token_list_items([self.ITEM]),
+                         [self.ITEM])
+
+    def test_other_shapes_rejected(self):
+        for bad in ({"error": "nope"}, {"results": "not-a-list"}, "text", 7):
+            with self.assertRaises(ValueError):
+                e2e_client.token_list_items(bad)
 
 
 if __name__ == "__main__":
