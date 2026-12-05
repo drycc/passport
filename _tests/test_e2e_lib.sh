@@ -196,7 +196,7 @@ check "cleanup keeps the cluster when E2E_REUSE=1" \
 
 # ------------------------------------------------------------- orchestrator
 
-# The orchestrator skeleton must list scenarios (empty in this task), and must
+# The orchestrator must list the registered core scenarios, and must
 # reject unknown scenario names with a non-zero exit. E2E_KEEP=1 avoids any
 # cluster/artifact deletion while the traps run.
 orchestrator_list_ok() {
@@ -204,7 +204,7 @@ orchestrator_list_ok() {
   out=$(E2E_KEEP=1 bash "$SCRIPT_DIR/passport-e2e.sh" --list 2> /dev/null)
   status=$?
   [ "$status" -eq 0 ] || return 1
-  [ -z "$out" ] || return 1
+  [ "$out" = "install-migrate" ]
 }
 
 orchestrator_unknown_scenario_fails() {
@@ -215,7 +215,7 @@ orchestrator_unknown_scenario_fails() {
   [ "$status" -ne 0 ]
 }
 
-check "passport-e2e.sh --list exits 0 with an empty scenario list" \
+check "passport-e2e.sh --list exits 0 listing the core scenarios" \
   orchestrator_list_ok
 check "passport-e2e.sh fails for an unknown scenario" \
   orchestrator_unknown_scenario_fails

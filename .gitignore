@@ -31,3 +31,7 @@ venv/
 env/
 rootfs/web/yarn-error.log
 rootfs/node_modules/
+
+# Helm dependency build artifacts
+charts/*/Chart.lock
+charts/*/charts/

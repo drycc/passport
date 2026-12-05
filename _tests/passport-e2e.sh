@@ -47,8 +47,12 @@ fi
 
 # Scenario registry. Later tasks populate these lists and add the matching
 # scenario_<name> functions; scenario bodies call e2e_client.py.
-CORE_SCENARIOS=()
+CORE_SCENARIOS=(install-migrate)
 EXTENDED_SCENARIOS=()
+
+scenario_install_migrate() {
+  python3 "$SCRIPT_DIR/e2e_client.py" install-migrate
+}
 
 selected_scenarios() {
   local all=("${CORE_SCENARIOS[@]+"${CORE_SCENARIOS[@]}"}")
@@ -84,7 +88,9 @@ main() {
   fi
 
   trap cleanup EXIT
-  trap 'dump_diagnostics' ERR
+  # dump_diagnostics disables errexit while collecting; exit immediately so
+  # a failing command cannot let the run continue past the first failure.
+  trap 'dump_diagnostics; exit 1' ERR
 
   local scenario
   while IFS= read -r scenario; do
@@ -94,8 +100,9 @@ main() {
     fi
   done < <(selected_scenarios)
 
-  # Cluster setup and scenario execution land in later tasks; this task's
-  # registry is intentionally empty.
+  prepare_environment
+  prepare_test_access
+
   while IFS= read -r scenario; do
     [ -n "$scenario" ] || continue
     run_scenario "$scenario"
