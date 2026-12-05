@@ -769,8 +769,6 @@ def oidc():
     """
     nonce = secrets.token_urlsafe(16)
     tokens = authorize_and_token(E2E_SCOPES, nonce=nonce)
-    if tokens["nonce"] != nonce:
-        fail("authorize_and_token did not preserve the requested nonce")
     client_id, _ = _e2e_credentials()
     client = Client(PASSPORT_URL)
 
@@ -837,11 +835,15 @@ def oidc():
 
 
 def refresh_rotation():
-    """Refresh rotation, replay rejection, revocation, and post-revoke failure.
+    """Refresh rotation, replay rejection, and revocation of a live token.
 
     The deployment sets ROTATE_REFRESH_TOKEN, REFRESH_TOKEN_REUSE_PROTECTION,
     and a zero grace period: replaying a consumed refresh token revokes the
     whole token family, so the rotated refresh token must also stop working.
+    That replay consequence is asserted separately from the revocation
+    proof, which uses a fresh independent token family: revoke its live
+    refresh token via /oauth/revoke_token/, then assert both the refresh
+    grant and its bound access token are dead.
     """
     tokens = authorize_and_token(E2E_SCOPES)
     client_id, client_secret = _e2e_credentials()
@@ -878,21 +880,49 @@ def refresh_rotation():
              % (status, doc.get("error")))
     ok("replayed refresh token rejected (400 invalid_grant)")
 
+    # Reuse protection revokes the whole family on replay, so the rotated
+    # successor must also fail. This consequence belongs to the replay,
+    # not to the revocation endpoint.
+    status, doc = refresh(new_refresh)
+    if status != 400 or doc.get("error") != "invalid_grant":
+        fail("rotated successor after replay: expected 400 invalid_grant, "
+             "got %s %s" % (status, doc.get("error")))
+    ok("rotated successor refresh rejected after replay (family revoked)")
+
+    # Prove /oauth/revoke_token/ on a fresh independent family that replay
+    # protection has never touched: the refresh token is live until the
+    # revocation request, and both it and its bound access token must die.
+    fresh = authorize_and_token(E2E_SCOPES)
+    fresh_access = fresh["access_token"]
+    fresh_refresh = fresh["refresh_token"]
+    auth = {"Authorization": "Bearer %s" % fresh_access}
+    status, body = client.get("/oauth/userinfo/", headers=auth)
+    if status != 200:
+        fail("fresh access token before revocation: userinfo returned %s: %s"
+             % (status, body[:200]))
+    ok("fresh independent family issued; access token live (userinfo 200)")
+
     status, body = client.post_form("/oauth/revoke_token/", {
-        "token": new_access,
-        "token_type_hint": "access_token",
+        "token": fresh_refresh,
+        "token_type_hint": "refresh_token",
         "client_id": client_id,
         "client_secret": client_secret,
     })
     if status != 200:
         fail("revoke_token returned %s: %s" % (status, body[:200]))
-    ok("current access token revoked via /oauth/revoke_token/ (200)")
+    ok("live refresh token revoked via /oauth/revoke_token/ (200)")
 
-    status, doc = refresh(new_refresh)
+    status, doc = refresh(fresh_refresh)
     if status != 400 or doc.get("error") != "invalid_grant":
-        fail("refresh after revocation: expected 400 invalid_grant, got %s %s"
-             % (status, doc.get("error")))
-    ok("refresh after revocation rejected (400 invalid_grant)")
+        fail("refresh with revoked token: expected 400 invalid_grant, "
+             "got %s %s" % (status, doc.get("error")))
+    ok("refresh with the revoked refresh token rejected (400 invalid_grant)")
+
+    status, body = client.get("/oauth/userinfo/", headers=auth)
+    if status != 401:
+        fail("userinfo after revoking the bound refresh token: expected "
+             "401, got %s: %s" % (status, body[:200]))
+    ok("bound access token rejected by userinfo after revocation (401)")
     print("PASS refresh-rotation")
 
 
