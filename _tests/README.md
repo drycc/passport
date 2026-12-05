@@ -53,6 +53,32 @@ _tests/passport-e2e.sh --list              # list scenarios for the selected PRO
 _tests/passport-e2e.sh --only install-migrate
 ```
 
+## CI
+
+`.woodpecker/e2e-linux.yml` runs the suite on a dedicated `type: e2e` agent
+pool (nested kind needs its own runner; do not share it with
+`build-linux`/`chart`). The pipeline `depends_on: test-linux`, so the unit
+matrix is the prerequisite.
+
+| Step | Command | Events |
+| --- | --- | --- |
+| `e2e-smoke` | `PROFILE=core _tests/passport-e2e.sh` | `pull_request`, `push`, `tag`, `cron` |
+| `e2e-extended` | `PROFILE=extended _tests/passport-e2e.sh` | `push`, `tag`, `cron` |
+
+The pipeline only consumes the existing `codename` and `dev_registry`
+secrets (`CODENAME`, `DEV_REGISTRY`); it holds no publish credentials.
+Publication is gated on the suite: `build-linux.yml` declares
+`depends_on: [test-linux, e2e-linux]`, so an image is only published after
+the e2e run passes. `test-linux.yml` also runs on `pull_request` to give the
+PR gate its unit prerequisite.
+
+Every CI run gets a fresh kind cluster, so `install-migrate` always performs
+a clean install. When developing with `E2E_REUSE=1`, changing the image tag
+or the chart values requires reinstalling the chart so the upgrade Job is
+re-created and re-run — see "Reinstalling after an image tag or values
+change" below. Never apply tag or values changes to a reused cluster by any
+other means.
+
 ## Environment switches
 
 | Variable | Meaning |

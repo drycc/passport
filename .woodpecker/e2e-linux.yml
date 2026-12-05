@@ -1,0 +1,36 @@
+# Passport E2E: kind cluster, real Kubernetes, real PostgreSQL/Valkey.
+# Requires a nested-kind-capable e2e agent (>=4 vCPU / 8 GiB; 8 vCPU / 16 GiB
+# for extended) and should not share an agent with build-linux/chart.
+labels:
+  type: e2e
+
+steps:
+- name: e2e-smoke
+  image: bash
+  commands:
+  - PROFILE=core _tests/passport-e2e.sh
+  environment: &e2e-env
+    CODENAME:
+      from_secret: codename
+    DEV_REGISTRY:
+      from_secret: dev_registry
+  when:
+    event:
+    - pull_request
+    - push
+    - tag
+    - cron
+
+- name: e2e-extended
+  image: bash
+  commands:
+  - PROFILE=extended _tests/passport-e2e.sh
+  environment: *e2e-env
+  when:
+    event:
+    - push
+    - tag
+    - cron
+
+depends_on:
+- test-linux
