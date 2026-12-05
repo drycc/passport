@@ -63,11 +63,8 @@ test-e2e:
 test-e2e-extended:
 	PROFILE=extended _tests/passport-e2e.sh
 
-test-integration:
-	@echo "Check https://github.com/drycc/workflow-e2e for the complete integration test suite"
-
 upload-coverage:
 	$(eval CI_ENV := $(shell curl -s https://codecov.io/env | bash))
 	podman run ${CI_ENV} -v ${CURDIR}:/test -w /test/rootfs -e CODECOV_TOKEN=${CODECOV_TOKEN} ${IMAGE}.test /test/rootfs/bin/upload-coverage
 
-.PHONY: check-kubectl check-podman build podman-build podman-build-test deploy clean commit-hook full-clean test test-style test-unit test-functional test-e2e test-e2e-extended test-integration upload-coverage
+.PHONY: check-kubectl check-podman build podman-build podman-build-test deploy clean commit-hook full-clean test test-style test-unit test-functional test-e2e test-e2e-extended upload-coverage
