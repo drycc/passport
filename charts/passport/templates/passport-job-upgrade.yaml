@@ -1,7 +1,13 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: drycc-passport-job-upgrade
+  # The release-revision suffix gives every upgrade a fresh Job: a completed
+  # Job cannot re-run, and its Pod template is immutable, so a fixed name
+  # would skip migrations on every subsequent upgrade.
+  name: drycc-passport-job-upgrade-{{ .Release.Revision }}
+  labels:
+    heritage: drycc
+    component: drycc-passport-job-upgrade
   annotations:
     component.drycc.cc/version: {{ .Values.imageTag }}
 spec:

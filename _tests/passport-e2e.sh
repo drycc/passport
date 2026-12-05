@@ -45,11 +45,11 @@ if ! command -v docker > /dev/null 2>&1 && command -v podman > /dev/null 2>&1; t
   export KIND_EXPERIMENTAL_PROVIDER=podman
 fi
 
-# Scenario registry. Later tasks populate these lists and add the matching
-# scenario_<name> functions; scenario bodies call e2e_client.py.
+# Scenario registry. Scenario names map to scenario_<name> functions below;
+# the bodies own helm lifecycle steps and call e2e_client.py for assertions.
 CORE_SCENARIOS=(install-migrate service-token login-pkce oidc refresh-rotation
                 token-redaction)
-EXTENDED_SCENARIOS=()
+EXTENDED_SCENARIOS=(rerender-idempotent upgrade-content-change admin-credential)
 
 scenario_install_migrate() {
   python3 "$SCRIPT_DIR/e2e_client.py" install-migrate
@@ -73,6 +73,41 @@ scenario_refresh_rotation() {
 
 scenario_token_redaction() {
   python3 "$SCRIPT_DIR/e2e_client.py" token-redaction
+}
+
+scenario_rerender_idempotent() {
+  rerender_diff
+  helm_upgrade
+  wait_for_revision "$(helm_release_revision)"
+  restart_port_forward
+  python3 "$SCRIPT_DIR/e2e_client.py" rerender-idempotent
+}
+
+scenario_upgrade_content_change() {
+  local install_job
+  install_job=$(latest_upgrade_job)
+  [ -n "$install_job" ] || fail "no install upgrade Job found"
+  helm_upgrade -f "$SCRIPT_DIR/values-upgrade.yaml"
+  wait_for_revision "$(helm_release_revision)"
+  restart_port_forward
+  E2E_INSTALL_JOB="$install_job" \
+    python3 "$SCRIPT_DIR/e2e_client.py" upgrade-content-change
+}
+
+scenario_admin_credential() {
+  local before after
+  before=$(secret_value admin-password)
+  [ -n "$before" ] || fail "admin-password missing before upgrade"
+  helm_upgrade -f "$SCRIPT_DIR/values-upgrade.yaml"
+  wait_for_revision "$(helm_release_revision)"
+  restart_port_forward
+  after=$(secret_value admin-password)
+  if [ "$before" != "$after" ]; then
+    fail "admin-password changed across the upgrade"
+  fi
+  log "admin-password unchanged across upgrade (length=${#after})"
+  PASSPORT_ADMIN_PASSWORD="$after" \
+    python3 "$SCRIPT_DIR/e2e_client.py" admin-credential
 }
 
 selected_scenarios() {

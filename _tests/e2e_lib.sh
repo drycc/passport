@@ -187,12 +187,8 @@ install_passport() {
   local tag=${E2E_IMAGE_TAG:-$VERSION}
   log "install Passport chart (imageTag=$tag)"
   helm dependency build "$REPO_ROOT/charts/passport" > /dev/null
-  # The upgrade Job's Pod template embeds imageTag and is immutable; delete it
-  # before a rerun with a new tag or values so Helm can recreate it.
-  if helm status passport --namespace drycc > /dev/null 2>&1; then
-    kubectl -n drycc delete job drycc-passport-job-upgrade \
-      --ignore-not-found --wait=true > /dev/null
-  fi
+  # The upgrade Job name carries .Release.Revision, so every install or
+  # upgrade creates a fresh Job; no immutable-template cleanup is needed.
   helm upgrade --install passport "$REPO_ROOT/charts/passport" \
     --namespace drycc --create-namespace \
     -f "$SCRIPT_DIR/values.yaml" \
@@ -201,12 +197,96 @@ install_passport() {
     --wait --timeout 600s
 }
 
-wait_for_install() {
-  log "wait for upgrade Job and Passport deployments"
-  kubectl -n drycc wait --for=condition=complete \
-    job/drycc-passport-job-upgrade --timeout=300s
+# secret_value <key>: decode one passport-creds key; never print the value.
+secret_value() {
+  kubectl -n drycc get secret passport-creds \
+    -o "jsonpath={.data.$1}" | base64 -d
+}
+
+# latest_upgrade_job: name of the newest upgrade Job, discovered by its
+# stable component label and the numeric release-revision suffix (never
+# lexicographic: revision 10 is newer than revision 9).
+latest_upgrade_job() {
+  local names name best="" best_rev=-1 rev
+  names=$(kubectl -n drycc get jobs -l component=drycc-passport-job-upgrade \
+    -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}')
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    rev=${name##*-}
+    case "$rev" in '' | *[!0-9]*) continue ;; esac
+    if [ "$rev" -gt "$best_rev" ]; then
+      best=$name
+      best_rev=$rev
+    fi
+  done <<< "$names"
+  printf '%s\n' "$best"
+}
+
+# helm_release_revision: current revision of the passport release.
+helm_release_revision() {
+  helm history passport --namespace drycc -o json \
+    | python3 -c 'import json, sys; print(max(r["revision"] for r in json.load(sys.stdin)))'
+}
+
+# helm_upgrade [extra helm args...]: upgrade with the install values plus
+# any extra args (e.g. -f values-upgrade.yaml), same image coordinates.
+helm_upgrade() {
+  log "upgrade Passport chart (extra args: $*)"
+  helm upgrade passport "$REPO_ROOT/charts/passport" \
+    --namespace drycc \
+    -f "$SCRIPT_DIR/values.yaml" \
+    --set imageRegistry="$DEV_REGISTRY" --set imageOrg=drycc \
+    --set imageTag="${E2E_IMAGE_TAG:-$VERSION}" \
+    --wait --timeout 10m "$@"
+}
+
+wait_for_job_and_deployments() {
+  local job=$1
+  log "wait for upgrade Job $job and Passport deployments"
+  kubectl -n drycc wait --for=condition=complete "job/$job" --timeout=300s
   kubectl -n drycc rollout status deployment/drycc-passport-api --timeout=300s
   kubectl -n drycc rollout status deployment/drycc-passport-celery --timeout=300s
+}
+
+wait_for_install() {
+  local job
+  job=$(latest_upgrade_job)
+  [ -n "$job" ] || fail "no upgrade Job found after install"
+  wait_for_job_and_deployments "$job"
+}
+
+# wait_for_revision <revision>: wait for that release revision's upgrade
+# Job to complete and both Passport deployments to roll out.
+wait_for_revision() {
+  wait_for_job_and_deployments "drycc-passport-job-upgrade-$1"
+}
+
+# render_passport <output-file>: helm template with the install values.
+render_passport() {
+  helm template passport "$REPO_ROOT/charts/passport" \
+    --namespace drycc \
+    -f "$SCRIPT_DIR/values.yaml" \
+    --set imageRegistry="$DEV_REGISTRY" --set imageOrg=drycc \
+    --set imageTag="${E2E_IMAGE_TAG:-$VERSION}" > "$1"
+}
+
+# rerender_diff: render twice, strip the passport-creds Secret (the chart
+# regenerates its random values and the OIDC RSA key on every render), and
+# require the remaining manifests to be byte-identical.
+rerender_diff() {
+  log "render the chart twice and diff (passport-creds Secret excluded)"
+  local a="$E2E_TMP/render-a.yaml" b="$E2E_TMP/render-b.yaml"
+  render_passport "$a"
+  render_passport "$b"
+  python3 "$SCRIPT_DIR/e2e_client.py" strip-secret passport-creds \
+    < "$a" > "$a.stripped"
+  python3 "$SCRIPT_DIR/e2e_client.py" strip-secret passport-creds \
+    < "$b" > "$b.stripped"
+  if ! diff -u "$a.stripped" "$b.stripped" > "$E2E_TMP/render.diff"; then
+    cat "$E2E_TMP/render.diff" >&2
+    fail "chart re-render is not idempotent outside passport-creds"
+  fi
+  log "re-render identical outside passport-creds"
 }
 
 start_port_forward() {
@@ -224,6 +304,19 @@ start_port_forward() {
   fi
 }
 
+# restart_port_forward: re-establish the API port-forward after a rollout.
+# `kubectl port-forward service/...` binds to one backend Pod chosen at
+# startup; when a rollout terminates that Pod the forward dies, so scenarios
+# that upgrade the chart must reconnect before asserting against the API.
+restart_port_forward() {
+  if [ -n "${PORT_FORWARD_PID:-}" ]; then
+    kill "$PORT_FORWARD_PID" 2> /dev/null
+    wait "$PORT_FORWARD_PID" 2> /dev/null || true
+    PORT_FORWARD_PID=
+  fi
+  start_port_forward
+}
+
 prepare_environment() {
   require_cmd podman kubectl helm git curl python3
   setup_kind
@@ -235,10 +328,8 @@ prepare_environment() {
 
 prepare_test_access() {
   start_port_forward
-  PASSPORT_ADMIN_USER=$(kubectl -n drycc get secret passport-creds \
-    -o jsonpath='{.data.admin-username}' | base64 -d)
-  PASSPORT_ADMIN_PASSWORD=$(kubectl -n drycc get secret passport-creds \
-    -o jsonpath='{.data.admin-password}' | base64 -d)
+  PASSPORT_ADMIN_USER=$(secret_value admin-username)
+  PASSPORT_ADMIN_PASSWORD=$(secret_value admin-password)
   export PASSPORT_ADMIN_USER PASSPORT_ADMIN_PASSWORD
   if [ -z "$PASSPORT_ADMIN_USER" ] || [ -z "$PASSPORT_ADMIN_PASSWORD" ]; then
     fail "passport-creds is missing admin credentials"
@@ -258,9 +349,13 @@ dump_diagnostics() {
     kubectl get all -A > "$dir/all.txt" 2>&1
     kubectl -n drycc get pods -o wide > "$dir/pods.txt" 2>&1
     kubectl -n drycc get events --sort-by=.lastTimestamp > "$dir/events.txt" 2>&1
-    kubectl -n drycc describe job drycc-passport-job-upgrade > "$dir/upgrade-job.txt" 2>&1
-    kubectl -n drycc logs job/drycc-passport-job-upgrade \
-      --all-containers --tail=300 > "$dir/upgrade-job.log" 2>&1
+    local job
+    job=$(latest_upgrade_job)
+    if [ -n "$job" ]; then
+      kubectl -n drycc describe job "$job" > "$dir/upgrade-job.txt" 2>&1
+      kubectl -n drycc logs "job/$job" \
+        --all-containers --tail=300 > "$dir/upgrade-job.log" 2>&1
+    fi
     kubectl -n drycc logs deployment/drycc-passport-api \
       --all-containers --tail=300 > "$dir/api.log" 2>&1
     kubectl -n drycc logs deployment/drycc-passport-celery \

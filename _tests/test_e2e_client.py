@@ -226,6 +226,123 @@ class _FixtureHandler(http.server.BaseHTTPRequestHandler):
         self._reply(200, '{"ok": true}')
 
 
+class _LoginFixtureHandler(http.server.BaseHTTPRequestHandler):
+    """Loopback stand-in for Django's login view.
+
+    GET renders a form with a CSRF token and a hidden next; POST returns
+    302 plus a session cookie for the correct password and re-renders the
+    form with 200 and an error message for a wrong one.
+    """
+
+    CSRF = "csrf-login-xyz"
+    NEXT = "/oauth/authorize/?client_id=e2e"
+    USERNAME = "admin"
+    PASSWORD = "correct-password"
+    ERROR = "Please enter a correct username and password."
+
+    def log_message(self, *args):
+        pass
+
+    def _form(self, error=""):
+        markup = ('<form method="post">'
+                  '<input type="hidden" name="csrfmiddlewaretoken" value="%s">'
+                  '<input type="hidden" name="next" value="%s">'
+                  % (self.CSRF, self.NEXT))
+        if error:
+            markup += '<p class="error">%s</p>' % error
+        markup += ('<input type="text" name="username">'
+                   '<input type="password" name="password">'
+                   '</form>')
+        return markup
+
+    def _reply(self, status, body, extra_headers=()):
+        payload = body.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(payload)))
+        for key, value in extra_headers:
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_GET(self):
+        self.server.requests.append(("GET", self.path, dict(self.headers), ""))
+        if self.path.split("?")[0] == "/user/login/":
+            self._reply(200, self._form())
+        else:
+            self._reply(404, "not found")
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(length).decode("utf-8")
+        self.server.requests.append(("POST", self.path, dict(self.headers),
+                                     body))
+        fields = {k: v[0] for k, v in urllib.parse.parse_qs(body).items()}
+        if fields.get("csrfmiddlewaretoken") != self.CSRF:
+            self._reply(403, "CSRF verification failed")
+            return
+        if (fields.get("username") == self.USERNAME
+                and fields.get("password") == self.PASSWORD):
+            self._reply(302, "", extra_headers=[
+                ("Location", fields.get("next") or "/"),
+                ("Set-Cookie", "sessionid=session-abc; Path=/"),
+            ])
+        else:
+            self._reply(200, self._form(error=self.ERROR))
+
+
+class AdminLoginTest(unittest.TestCase):
+    """admin_login must expose both outcomes without judging them: a wrong
+    password re-renders the form with 200 and an error, the correct one
+    redirects with 302 and establishes a session cookie."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server = http.server.HTTPServer(("127.0.0.1", 0),
+                                            _LoginFixtureHandler)
+        cls.server.requests = []
+        cls.thread = threading.Thread(target=cls.server.serve_forever,
+                                      daemon=True)
+        cls.thread.start()
+        cls.base = "http://127.0.0.1:%d" % cls.server.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=5)
+
+    def setUp(self):
+        del self.server.requests[:]
+        self.client = e2e_client.Client(self.base)
+
+    def test_wrong_password_returns_form_with_error(self):
+        status, _, body = e2e_client.admin_login(
+            self.client, "admin", "wrong-password")
+        self.assertEqual(status, 200)
+        self.assertIn(_LoginFixtureHandler.ERROR, body)
+        self.assertIn("csrfmiddlewaretoken", body)
+        cookies = {c.name: c.value for c in self.client.cookie_jar}
+        self.assertNotIn("sessionid", cookies)
+
+    def test_correct_password_establishes_session(self):
+        status, headers, _ = e2e_client.admin_login(
+            self.client, "admin", "correct-password")
+        self.assertEqual(status, 302)
+        self.assertEqual(headers.get("location"), _LoginFixtureHandler.NEXT)
+        cookies = {c.name: c.value for c in self.client.cookie_jar}
+        self.assertEqual(cookies.get("sessionid"), "session-abc")
+
+    def test_posts_scraped_csrf_and_next(self):
+        e2e_client.admin_login(self.client, "admin", "correct-password")
+        posts = [r for r in self.server.requests if r[0] == "POST"]
+        self.assertEqual(len(posts), 1)
+        fields = urllib.parse.parse_qs(posts[0][3])
+        self.assertEqual(fields["csrfmiddlewaretoken"],
+                         [_LoginFixtureHandler.CSRF])
+        self.assertEqual(fields["next"], [_LoginFixtureHandler.NEXT])
+
+
 class ClientTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -467,6 +584,88 @@ class TokenListTest(unittest.TestCase):
         for bad in ({"error": "nope"}, {"results": "not-a-list"}, "text", 7):
             with self.assertRaises(ValueError):
                 e2e_client.token_list_items(bad)
+
+
+class StripSecretDocumentTest(unittest.TestCase):
+    """The chart regenerates passport-creds random keys on every render, so
+    the re-render diff must drop exactly that Secret document and keep all
+    other documents byte-for-byte."""
+
+    CREDS = ("apiVersion: v1\n"
+             "kind: Secret\n"
+             "metadata:\n"
+             "  name: passport-creds\n"
+             "data:\n"
+             "  oidc-rsa-private-key: cmFuZG9t\n")
+    CONFIG = ("apiVersion: v1\n"
+              "kind: ConfigMap\n"
+              "metadata:\n"
+              "  name: passport-config\n"
+              "data:\n"
+              "  key: value\n")
+    OTHER_SECRET = ("apiVersion: v1\n"
+                    "kind: Secret\n"
+                    "metadata:\n"
+                    "  name: other-creds\n"
+                    "data:\n"
+                    "  key: dmFsdWU=\n")
+
+    def test_drops_only_the_named_secret(self):
+        manifest = "---\n" + self.CONFIG + "---\n" + self.CREDS \
+            + "---\n" + self.OTHER_SECRET
+        stripped = e2e_client.strip_secret_document(manifest, "passport-creds")
+        self.assertNotIn("passport-creds", stripped)
+        self.assertIn("name: passport-config", stripped)
+        self.assertIn("name: other-creds", stripped)
+        self.assertIn("key: value", stripped)
+
+    def test_same_name_non_secret_kept(self):
+        manifest = "---\n" + self.CONFIG.replace("passport-config",
+                                                 "passport-creds")
+        stripped = e2e_client.strip_secret_document(manifest, "passport-creds")
+        self.assertIn("kind: ConfigMap", stripped)
+        self.assertIn("name: passport-creds", stripped)
+
+    def test_empty_input_yields_empty_output(self):
+        self.assertEqual(e2e_client.strip_secret_document("", "passport-creds"),
+                         "")
+
+    def test_manifest_without_the_secret_unchanged(self):
+        manifest = "---\n" + self.CONFIG
+        self.assertEqual(
+            e2e_client.strip_secret_document(manifest, "passport-creds"),
+            manifest)
+
+
+class UpgradeJobSelectionTest(unittest.TestCase):
+    """The upgrade Job carries a .Release.Revision suffix; the latest Job
+    must be picked numerically, never lexicographically."""
+
+    @staticmethod
+    def _job(name):
+        return {"metadata": {"name": name}, "status": {}}
+
+    def test_picks_highest_numeric_revision(self):
+        items = [self._job("drycc-passport-job-upgrade-9"),
+                 self._job("drycc-passport-job-upgrade-10"),
+                 self._job("drycc-passport-job-upgrade-2")]
+        latest = e2e_client.select_latest_upgrade_job(items)
+        self.assertEqual(latest["metadata"]["name"],
+                         "drycc-passport-job-upgrade-10")
+
+    def test_revision_parsed_from_suffix(self):
+        self.assertEqual(
+            e2e_client.upgrade_job_revision(
+                self._job("drycc-passport-job-upgrade-12")), 12)
+
+    def test_empty_list_rejected(self):
+        with self.assertRaises(ValueError):
+            e2e_client.select_latest_upgrade_job([])
+
+    def test_name_without_revision_rejected(self):
+        with self.assertRaises(ValueError):
+            e2e_client.select_latest_upgrade_job(
+                [self._job("drycc-passport-job-upgrade")])
 
 
 if __name__ == "__main__":

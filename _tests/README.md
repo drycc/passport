@@ -11,9 +11,10 @@ scenarios against the deployed service.
 | `passport-e2e.sh` | Orchestrator: cluster lifecycle, scenario registry and selection |
 | `e2e_lib.sh` | Shared helpers: logging, `require_cmd`, `wait_for`, cluster naming, kind/image/install helpers, diagnostics, cleanup |
 | `test_e2e_lib.sh` | Host-bash unit test for the harness itself (fake binaries, no cluster) |
-| `e2e_client.py` | Stdlib-only Python client driving scenario assertions (`install-migrate`, more added by later tasks) |
+| `e2e_client.py` | Stdlib-only Python client driving scenario assertions |
 | `deps.yaml` | PostgreSQL and Valkey fixtures (namespace `drycc`) |
 | `values.yaml` | External-dependency chart values, including the full `initApplications` seed |
+| `values-upgrade.yaml` | Upgrade values: explicit `DRYCC_DEBUG=False` plus the `e2e-upgrade` application; dependency URLs unchanged |
 
 ## Prerequisites
 
@@ -67,15 +68,38 @@ _tests/passport-e2e.sh --only install-migrate
 
 ## Scenarios
 
-Core profile: `install-migrate` — builds and loads images, installs the
-fixtures and the chart, waits for the upgrade Job and the API/Celery
-Deployments, then asserts health endpoints, the `passport-creds` OIDC key
-(length only), the seeded admin user, and the exact `initApplications` rows
-in PostgreSQL. Later tasks add the remaining core and extended scenarios.
+Core profile: `install-migrate`, `service-token`, `login-pkce`, `oidc`,
+`refresh-rotation`, `token-redaction`. `install-migrate` builds and loads
+images, installs the fixtures and the chart, waits for the upgrade Job and
+the API/Celery Deployments, then asserts health endpoints, the
+`passport-creds` OIDC key (length only), the seeded admin user, and the
+exact `initApplications` rows in PostgreSQL.
+
+Extended profile (adds to core):
+
+- `rerender-idempotent` — renders the chart twice with the install values,
+  strips the `passport-creds` Secret document (its random values and the
+  OIDC RSA key regenerate on every render), and requires the rest to be
+  byte-identical; then runs `helm upgrade` with unchanged values and
+  asserts the new revision's Job completes and the Deployments stay
+  healthy.
+- `upgrade-content-change` — applies `values-upgrade.yaml` (explicit
+  `DRYCC_DEBUG=False`, added `e2e-upgrade` application, same dependency
+  URLs) and asserts the new revision's Job name differs from the install
+  Job and completes, the API rolls with no failed Pods, and the added
+  application exists in PostgreSQL.
+- `admin-credential` — reads `admin-password` from `passport-creds` before
+  and after a `values-upgrade.yaml` upgrade, asserts equality, and logs in
+  with it (an authenticated `GET /user/tokens` proves the session).
+
+Scenarios share one cluster per orchestrator run; the cluster is only
+reinstalled when the image tag changes.
 
 The client talks to the API through `kubectl port-forward` on
 `http://127.0.0.1:18080` and sends `Host: drycc.example.test`, because the
 chart's `PLATFORM_DOMAIN=example.test` restricts Django's `ALLOWED_HOSTS`.
+The forward binds to a single API Pod, so the upgrade scenarios re-establish
+it (`restart_port_forward`) after each rollout.
 
 ## Failure artifacts
 
@@ -90,13 +114,15 @@ remain for manual inspection — delete the cluster afterwards with
 
 ## Reinstalling after an image tag or values change
 
-The Passport chart's upgrade Job (`drycc-passport-job-upgrade`) embeds the
-image tag in its Pod template, and Job templates are immutable. Changing
-`VERSION` or chart values therefore requires deleting the Job (or Helm
-recreating the release) before the upgrade runs again — the harness does
-this on reinstall. If you re-run `helm upgrade` manually against a reused
-cluster (`E2E_REUSE=1`) and the Job does not rerun, delete it first:
+The Passport chart's upgrade Job is named
+`drycc-passport-job-upgrade-<release revision>` and carries the stable
+label `component=drycc-passport-job-upgrade`. Every `helm upgrade` bumps
+the release revision, so each upgrade creates a fresh Job that re-runs
+migrations; no manual Job deletion is needed (a fixed-name completed Job
+could never re-run, and its Pod template is immutable). The harness
+discovers the latest Job by label and numeric revision suffix. To inspect
+the Jobs on a reused cluster (`E2E_REUSE=1`):
 
 ```bash
-kubectl -n drycc delete job drycc-passport-job-upgrade
+kubectl -n drycc get jobs -l component=drycc-passport-job-upgrade
 ```

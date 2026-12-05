@@ -1,0 +1,70 @@
+# Upgrade values for the extended E2E scenarios, layered on top of
+# _tests/values.yaml. The external PostgreSQL/Valkey URLs are intentionally
+# unchanged: an upgrade must keep the same dependencies.
+#
+# DRYCC_DEBUG stays False (production settings only); setting it explicitly
+# changes the API/Celery pod templates so the upgrade triggers a rollout.
+environment:
+  DRYCC_DEBUG: "False"
+
+# Setting initApplications replaces the whole list, so the six entries from
+# _tests/values.yaml are copied verbatim and e2e-upgrade is appended. The
+# upgrade Job's create_oauth2_application upserts it; existing application
+# credentials are preserved by the passport-creds lookup.
+initApplications:
+- name: "controller"
+  key: ""
+  secret: ""
+  prefix: "drycc"
+  grant_type: "internal"
+  client_type: "confidential"
+  allowed_scopes: "openid profile email manager:workspace manager:usage passport:message"
+  redirect_uri: "/v2/complete/drycc/"
+- name: "grafana"
+  key: ""
+  secret: ""
+  prefix: "drycc-grafana"
+  grant_type: "internal"
+  client_type: "confidential"
+  allowed_scopes: "openid profile email controller:alerts controller:metrics controller:logs"
+  redirect_uri: "/oauth2/callback"
+- name: "builder"
+  key: ""
+  secret: ""
+  prefix: ""
+  grant_type: "client-credentials"
+  client_type: "confidential"
+  allowed_scopes: "controller:hook"
+  redirect_uri: ""
+- name: "manager"
+  key: ""
+  secret: ""
+  prefix: ""
+  grant_type: "client-credentials"
+  client_type: "confidential"
+  allowed_scopes: "controller:blocklist"
+  redirect_uri: ""
+- name: "e2e"
+  key: ""
+  secret: ""
+  prefix: ""
+  grant_type: "authorization-code"
+  client_type: "confidential"
+  allowed_scopes: "openid profile email"
+  redirect_uri: "https://e2e.invalid/callback"
+- name: "e2e-service"
+  key: ""
+  secret: ""
+  prefix: ""
+  grant_type: "client-credentials"
+  client_type: "confidential"
+  allowed_scopes: "passport:message"
+  redirect_uri: ""
+- name: "e2e-upgrade"
+  key: ""
+  secret: ""
+  prefix: ""
+  grant_type: "client-credentials"
+  client_type: "confidential"
+  allowed_scopes: "passport:message"
+  redirect_uri: ""

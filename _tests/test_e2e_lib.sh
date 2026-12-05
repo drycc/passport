@@ -13,6 +13,10 @@
 #   - cleanup deletes only the named cluster (never a blanket
 #     `kind delete clusters`) and only $E2E_TMP; E2E_KEEP/E2E_REUSE
 #     suppress the deletions they must suppress.
+#   - passport-e2e.sh --list matches the scenario registry for both
+#     PROFILE=core and PROFILE=extended, and unknown scenarios fail.
+#   - latest_upgrade_job picks the highest numeric revision suffix from
+#     the component-labeled Job listing (fake kubectl, no cluster).
 set -u
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -207,6 +211,15 @@ orchestrator_list_ok() {
   [ "$out" = $'install-migrate\nservice-token\nlogin-pkce\noidc\nrefresh-rotation\ntoken-redaction' ]
 }
 
+orchestrator_extended_list_ok() {
+  local out status
+  out=$(E2E_KEEP=1 PROFILE=extended bash "$SCRIPT_DIR/passport-e2e.sh" --list \
+    2> /dev/null)
+  status=$?
+  [ "$status" -eq 0 ] || return 1
+  [ "$out" = $'install-migrate\nservice-token\nlogin-pkce\noidc\nrefresh-rotation\ntoken-redaction\nrerender-idempotent\nupgrade-content-change\nadmin-credential' ]
+}
+
 orchestrator_unknown_scenario_fails() {
   local status
   E2E_KEEP=1 bash "$SCRIPT_DIR/passport-e2e.sh" --only does-not-exist \
@@ -217,8 +230,50 @@ orchestrator_unknown_scenario_fails() {
 
 check "passport-e2e.sh --list exits 0 listing the core scenarios" \
   orchestrator_list_ok
+check "passport-e2e.sh --list with PROFILE=extended appends the extended scenarios" \
+  orchestrator_extended_list_ok
 check "passport-e2e.sh fails for an unknown scenario" \
   orchestrator_unknown_scenario_fails
+
+# ---------------------------------------------------------- latest_upgrade_job
+
+# A fake kubectl serves the upgrade-Job listing; latest_upgrade_job must
+# pick the highest numeric revision (10 > 9 > 2, never lexicographic) and
+# print nothing when no Jobs exist.
+make_fake_kubectl() {
+  local dir=$1
+  mkdir -p "$dir"
+  cat > "$dir/kubectl" << 'EOF'
+#!/usr/bin/env bash
+if [ "$1" = "-n" ] && [ "$3" = "get" ] && [ "$4" = "jobs" ]; then
+  if [ "${FAKE_NO_JOBS:-0}" != "1" ]; then
+    printf 'drycc-passport-job-upgrade-9\ndrycc-passport-job-upgrade-10\ndrycc-passport-job-upgrade-2\n'
+  fi
+  exit 0
+fi
+exit 1
+EOF
+  chmod +x "$dir/kubectl"
+}
+
+latest_upgrade_job_picks_highest_revision() {
+  local dir="$TEST_TMP/fake-kubectl-jobs" out
+  make_fake_kubectl "$dir"
+  out=$(PATH="$dir:$PATH" latest_upgrade_job)
+  [ "$out" = "drycc-passport-job-upgrade-10" ]
+}
+
+latest_upgrade_job_empty_when_no_jobs() {
+  local dir="$TEST_TMP/fake-kubectl-empty" out
+  make_fake_kubectl "$dir"
+  out=$(PATH="$dir:$PATH" FAKE_NO_JOBS=1 latest_upgrade_job)
+  [ -z "$out" ]
+}
+
+check "latest_upgrade_job picks the highest numeric revision" \
+  latest_upgrade_job_picks_highest_revision
+check "latest_upgrade_job prints nothing when no Jobs exist" \
+  latest_upgrade_job_empty_when_no_jobs
 
 # ------------------------------------------------------------------- summary
 

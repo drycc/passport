@@ -13,6 +13,8 @@ Environment (exported by e2e_lib.sh):
   PASSPORT_ADMIN_USER    admin username from passport-creds (never printed)
   PASSPORT_ADMIN_PASSWORD admin password from passport-creds (never printed)
   PASSPORT_INTERNAL_URL  in-cluster service URL
+  E2E_INSTALL_JOB        upgrade Job name captured before helm upgrade;
+                         exported by the upgrade-content-change scenario
 
 The service-token scenario reads the builder/manager application credentials
 directly from the passport-creds Secret (secret_value); no extra environment
@@ -29,6 +31,7 @@ import html.parser
 import http.cookiejar
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -56,6 +59,18 @@ EXPECTED_APPLICATIONS = [
      "openid profile email controller:alerts controller:metrics controller:logs"),
     ("manager", "controller:blocklist"),
 ]
+
+# The extra application seeded by _tests/values-upgrade.yaml. Keep in sync
+# with that file; the upgrade-content-change scenario expects the base rows
+# plus this one, ordered by name.
+UPGRADE_APPLICATION = ("e2e-upgrade", "passport:message")
+EXPECTED_UPGRADE_APPLICATIONS = sorted(
+    EXPECTED_APPLICATIONS + [UPGRADE_APPLICATION])
+
+# Stable label on the revision-suffixed upgrade Jobs
+# (drycc-passport-job-upgrade-<release revision>); the latest Job is
+# discovered by this selector, never by a fixed name.
+UPGRADE_JOB_SELECTOR = "component=drycc-passport-job-upgrade"
 
 # Service applications exercised by the service-token scenario: each requests
 # a client_credentials token for its only allowed scope. Keep in sync with
@@ -188,6 +203,24 @@ def parse_hidden_form(markup):
 
 # Backward-compatible alias for the original helper name.
 hidden_inputs = parse_hidden_form
+
+
+def strip_secret_document(manifest, name):
+    """Drop the ``kind: Secret`` document named ``name`` from rendered YAML.
+
+    The chart regenerates passport-creds random values (and the OIDC RSA
+    key) on every render, so the re-render idempotency diff must exclude
+    exactly that document. Documents are split on lines that are exactly
+    ``---`` (helm template's separator); a document is dropped only when it
+    is a Secret whose metadata.name matches at the top-level indentation.
+    """
+    kept = []
+    for doc in re.split(r"(?m)^---[ \t]*$", manifest):
+        if re.search(r"(?m)^kind:[ \t]*Secret[ \t]*$", doc) and re.search(
+                r"(?m)^  name:[ \t]*%s[ \t]*$" % re.escape(name), doc):
+            continue
+        kept.append(doc)
+    return "---".join(kept)
 
 
 # Exact key set exposed by GET /user/tokens; keep in sync with
@@ -400,15 +433,44 @@ def psql(query, *variables):
     return proc.stdout.strip()
 
 
+def upgrade_job_revision(job):
+    """Numeric release-revision suffix of an upgrade Job's name."""
+    name = job.get("metadata", {}).get("name", "")
+    suffix = name.rsplit("-", 1)[-1]
+    if not suffix.isdigit():
+        raise ValueError("upgrade Job %r has no numeric revision suffix" % name)
+    return int(suffix)
+
+
+def select_latest_upgrade_job(items):
+    """Pick the newest upgrade Job by release revision, numerically.
+
+    Raises ValueError for an empty list or a name without a revision
+    suffix; a missing Job must never pass silently.
+    """
+    if not items:
+        raise ValueError("no upgrade Jobs found for %s" % UPGRADE_JOB_SELECTOR)
+    return max(items, key=upgrade_job_revision)
+
+
 def check_upgrade_job():
-    job = kubectl_json("get", "job", "drycc-passport-job-upgrade")
+    """Assert the latest revision-suffixed upgrade Job completed.
+
+    Returns the Job name so callers can compare it across upgrades.
+    """
+    jobs = kubectl_json("get", "jobs", "-l", UPGRADE_JOB_SELECTOR)
+    try:
+        job = select_latest_upgrade_job(jobs.get("items", []))
+    except ValueError as err:
+        fail(str(err))
+    name = job["metadata"]["name"]
     status = job.get("status", {})
     conditions = {c["type"]: c["status"]
                   for c in status.get("conditions", [])}
     if conditions.get("Complete") != "True" or not status.get("succeeded"):
-        fail("upgrade Job not complete: %s" % json.dumps(status))
-    ok("job drycc-passport-job-upgrade complete (succeeded=%s)"
-       % status["succeeded"])
+        fail("upgrade Job %s not complete: %s" % (name, json.dumps(status)))
+    ok("job %s complete (succeeded=%s)" % (name, status["succeeded"]))
+    return name
 
 
 def check_deployments():
@@ -466,7 +528,8 @@ def check_admin_user():
     ok("admin user %r exists as active superuser" % admin_user)
 
 
-def check_applications():
+def application_rows():
+    """Read (name, allowed_scopes) rows from api_application, ordered."""
     out = psql("select name, allowed_scopes from api_application order by name")
     rows = []
     for line in out.splitlines():
@@ -474,10 +537,76 @@ def check_applications():
             continue
         name, _, scopes = line.partition("|")
         rows.append((name.strip(), scopes.strip()))
-    if rows != EXPECTED_APPLICATIONS:
+    return rows
+
+
+def check_applications(expected=None):
+    expected = EXPECTED_APPLICATIONS if expected is None else expected
+    rows = application_rows()
+    if rows != expected:
         fail("application rows differ from initApplications:\n"
-             "expected: %s\nactual:   %s" % (EXPECTED_APPLICATIONS, rows))
+             "expected: %s\nactual:   %s" % (expected, rows))
     ok("oauth2 applications match initApplications (%d rows)" % len(rows))
+
+
+# Waiting reasons that mean a Pod is broken, not merely starting.
+BAD_WAITING_REASONS = frozenset([
+    "CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull",
+    "CreateContainerConfigError", "CreateContainerError",
+])
+
+
+def check_failed_pods():
+    """No Passport Pod may be Failed, crash-looping, or image-broken."""
+    pods = kubectl_json("get", "pods", "-l", "app=drycc-passport")
+    items = pods.get("items", [])
+    if not items:
+        fail("no pods found for app=drycc-passport")
+    for pod in items:
+        name = pod["metadata"]["name"]
+        status = pod.get("status", {})
+        if status.get("phase") == "Failed":
+            fail("pod %s is in phase Failed" % name)
+        statuses = (status.get("containerStatuses", [])
+                    + status.get("initContainerStatuses", []))
+        for cs in statuses:
+            waiting = cs.get("state", {}).get("waiting", {})
+            if waiting.get("reason") in BAD_WAITING_REASONS:
+                fail("pod %s container %s waiting: %s"
+                     % (name, cs.get("name"), waiting.get("reason")))
+            terminated = cs.get("lastState", {}).get("terminated", {})
+            if terminated and terminated.get("exitCode", 0) != 0:
+                fail("pod %s container %s previously terminated with "
+                     "exitCode %s" % (name, cs.get("name"),
+                                      terminated.get("exitCode")))
+    ok("no failed or crash-looping Passport pods (%d checked)" % len(items))
+
+
+def check_api_rolled():
+    """The values change must have rolled the API Deployment.
+
+    generation >= 2 proves the pod template changed after install; the
+    DRYCC_DEBUG env entry proves values-upgrade.yaml actually landed.
+    """
+    dep = kubectl_json("get", "deployment", "drycc-passport-api")
+    generation = dep["metadata"]["generation"]
+    if generation < 2:
+        fail("API deployment generation is %s; the values change did not "
+             "trigger a rollout" % generation)
+    status = dep.get("status", {})
+    replicas = dep["spec"]["replicas"]
+    if (status.get("observedGeneration") != generation
+            or status.get("updatedReplicas") != replicas):
+        fail("API rollout incomplete: %s" % json.dumps(status))
+    env = {}
+    for container in dep["spec"]["template"]["spec"]["containers"]:
+        for item in container.get("env", []):
+            if "value" in item:
+                env[item["name"]] = item["value"]
+    if env.get("DRYCC_DEBUG") != "False":
+        fail("API pod template DRYCC_DEBUG is %r, expected 'False' from "
+             "values-upgrade.yaml" % env.get("DRYCC_DEBUG"))
+    ok("API rolled to generation %s with DRYCC_DEBUG=False" % generation)
 
 
 def check_oidc_discovery():
@@ -562,18 +691,15 @@ def _e2e_credentials():
             secret_value("drycc-passport-e2e-secret"))
 
 
-def _login(client, login_path):
-    """GET the login form at login_path and POST the admin credentials.
+def admin_login(client, username, password, login_path="/user/login/"):
+    """GET the login form and POST the credentials with its CSRF token.
 
     The form carries username, password, a hidden next, and
-    csrfmiddlewaretoken. A successful login returns 302 (failed login
-    re-renders the form with 200), so the redirect is the proof of success.
-    Returns the redirect Location.
+    csrfmiddlewaretoken. Returns the POST's (status, headers, body) without
+    judging the outcome: Django re-renders the form with 200 and an error
+    for bad credentials and redirects with 302 plus a session cookie for
+    good ones. Callers decide what to assert.
     """
-    username = os.environ.get("PASSPORT_ADMIN_USER", "")
-    password = os.environ.get("PASSPORT_ADMIN_PASSWORD", "")
-    if not username or not password:
-        fail("PASSPORT_ADMIN_USER/PASSPORT_ADMIN_PASSWORD not exported")
     status, _, body = client.request("GET", login_path)
     if status != 200:
         fail("GET %s returned %s, expected login form: %s"
@@ -590,9 +716,22 @@ def _login(client, login_path):
     }).encode("utf-8")
     # The form action is the bare login path; next rides in the hidden field.
     action = urllib.parse.urlsplit(login_path).path
-    status, headers, body = client.request(
+    return client.request(
         "POST", action, data=data,
         headers={"Content-Type": "application/x-www-form-urlencoded"})
+
+
+def _login(client, login_path):
+    """Log the exported admin credentials in; return the redirect Location.
+
+    A successful login returns 302 (failed login re-renders the form with
+    200), so the redirect is the proof of success.
+    """
+    username = os.environ.get("PASSPORT_ADMIN_USER", "")
+    password = os.environ.get("PASSPORT_ADMIN_PASSWORD", "")
+    if not username or not password:
+        fail("PASSPORT_ADMIN_USER/PASSPORT_ADMIN_PASSWORD not exported")
+    status, headers, body = admin_login(client, username, password, login_path)
     if status != 302:
         fail("login POST returned %s, expected 302 (bad credentials?): %s"
              % (status, body[:200]))
@@ -953,6 +1092,68 @@ def token_redaction():
     print("PASS token-redaction")
 
 
+def rerender_idempotent():
+    """Health after a no-op values upgrade (helm upgrade, unchanged values).
+
+    The render-twice diff runs in the orchestrator (rerender_diff in
+    e2e_lib.sh) before the upgrade: the chart regenerates passport-creds
+    random values on every render, so that Secret document is excluded and
+    the rest must be byte-identical. Here we assert the new revision's Job
+    completed and the Deployments stayed healthy.
+    """
+    check_upgrade_job()
+    check_deployments()
+    check_failed_pods()
+    check_health_endpoints()
+    print("PASS rerender-idempotent")
+
+
+def upgrade_content_change():
+    """A values upgrade re-runs migrations and rolls the API cleanly.
+
+    values-upgrade.yaml sets environment.DRYCC_DEBUG and adds the
+    e2e-upgrade application; external dependency URLs stay unchanged. The
+    orchestrator exports E2E_INSTALL_JOB (the Job name before the upgrade).
+    """
+    install_job = os.environ.get("E2E_INSTALL_JOB", "")
+    if not install_job:
+        fail("E2E_INSTALL_JOB not exported by the orchestrator")
+    job_name = check_upgrade_job()
+    if job_name == install_job:
+        fail("upgrade Job %s equals the install Job; migrations did not "
+             "re-run" % job_name)
+    ok("upgrade Job %s differs from install Job %s" % (job_name, install_job))
+    check_deployments()
+    check_api_rolled()
+    check_failed_pods()
+    check_applications(EXPECTED_UPGRADE_APPLICATIONS)
+    check_health_endpoints()
+    print("PASS upgrade-content-change")
+
+
+def admin_credential():
+    """The admin password survives an upgrade and still logs in.
+
+    The orchestrator compares the passport-creds admin-password before and
+    after helm upgrade; here we re-check it against the pre-upgrade export
+    and prove the credential works by establishing a session. Values are
+    never printed, only lengths.
+    """
+    password = secret_value("admin-password")
+    expected = os.environ.get("PASSPORT_ADMIN_PASSWORD", "")
+    if not expected:
+        fail("PASSPORT_ADMIN_PASSWORD not exported")
+    if password != expected:
+        fail("admin-password changed across the upgrade")
+    ok("admin-password unchanged across upgrade (length=%d)" % len(password))
+    client = login_session()
+    status, _ = client.json("GET", "/user/tokens")
+    if status != 200:
+        fail("authenticated GET /user/tokens returned %s" % status)
+    ok("admin login established a session (GET /user/tokens 200)")
+    print("PASS admin-credential")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -968,7 +1169,20 @@ def main():
                    help="assert refresh rotation, replay, and revocation")
     sub.add_parser("token-redaction",
                    help="assert /user/tokens never exposes raw tokens")
+    sub.add_parser("rerender-idempotent",
+                   help="assert health after a no-op values upgrade")
+    sub.add_parser("upgrade-content-change",
+                   help="assert revision Job, clean rollout, added application")
+    sub.add_parser("admin-credential",
+                   help="assert admin password stability and login")
+    strip = sub.add_parser(
+        "strip-secret",
+        help="utility: drop one Secret document from stdin YAML")
+    strip.add_argument("name", help="metadata.name of the Secret to drop")
     args = parser.parse_args()
+    if args.command == "strip-secret":
+        sys.stdout.write(strip_secret_document(sys.stdin.read(), args.name))
+        return
     if args.command == "install-migrate":
         cmd_install_migrate()
     elif args.command == "service-token":
@@ -981,6 +1195,12 @@ def main():
         refresh_rotation()
     elif args.command == "token-redaction":
         token_redaction()
+    elif args.command == "rerender-idempotent":
+        rerender_idempotent()
+    elif args.command == "upgrade-content-change":
+        upgrade_content_change()
+    elif args.command == "admin-credential":
+        admin_credential()
     else:
         fail("unknown command: %s" % args.command)
 
