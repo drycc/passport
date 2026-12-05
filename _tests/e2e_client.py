@@ -16,7 +16,8 @@ Environment (exported by e2e_lib.sh):
 
 The service-token scenario reads the builder/manager application credentials
 directly from the passport-creds Secret (secret_value); no extra environment
-exports are required.
+exports are required. The login-pkce scenario likewise reads the e2e
+application credentials (drycc-passport-e2e-key/-secret) from passport-creds.
 
 Secret values are never printed; only key names and lengths.
 """
@@ -28,6 +29,7 @@ import html.parser
 import http.cookiejar
 import json
 import os
+import secrets
 import subprocess
 import sys
 import urllib.error
@@ -61,6 +63,12 @@ SERVICE_APPLICATIONS = [
     ("builder", "controller:hook"),
     ("manager", "controller:blocklist"),
 ]
+
+# The e2e authorization-code application (initApplications in
+# _tests/values.yaml). Its credentials are read from passport-creds via
+# secret_value; no orchestrator exports are needed.
+E2E_REDIRECT_URI = "https://e2e.invalid/callback"
+E2E_SCOPES = "openid profile email"
 
 
 def ok(message):
@@ -113,22 +121,32 @@ def pkce_challenge(verifier):
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
-def authorize_url(base, client_id, redirect_uri, scopes, state, challenge):
+def authorize_url(base, client_id, redirect_uri, scopes, state, challenge,
+                  method="S256", nonce=None):
     """Build an authorization-code + PKCE request URL.
+
+    Only S256 is accepted: the test deployment sets PKCE_REQUIRED and
+    COMPLIANT_BCP_RFC9700_PKCE_METHOD, so the server rejects plain
+    challenges and this helper refuses to build one.
 
     The verifier itself must never appear in the URL; only its S256 challenge
     is sent to /oauth/authorize/.
     """
-    params = urllib.parse.urlencode({
+    if method != "S256":
+        raise ValueError("code_challenge_method must be S256, got %r" % method)
+    params = {
         "response_type": "code",
         "client_id": client_id,
         "redirect_uri": redirect_uri,
         "scope": scopes,
         "state": state,
         "code_challenge": challenge,
-        "code_challenge_method": "S256",
-    })
-    return "%s/oauth/authorize/?%s" % (base.rstrip("/"), params)
+        "code_challenge_method": method,
+    }
+    if nonce is not None:
+        params["nonce"] = nonce
+    return "%s/oauth/authorize/?%s" % (
+        base.rstrip("/"), urllib.parse.urlencode(params))
 
 
 def extract_code_from_location(location):
@@ -159,12 +177,16 @@ class _HiddenInputParser(html.parser.HTMLParser):
             self.fields[attrs["name"]] = attrs.get("value") or ""
 
 
-def hidden_inputs(markup):
+def parse_hidden_form(markup):
     """Scrape hidden form fields (e.g. csrfmiddlewaretoken) from HTML."""
     parser = _HiddenInputParser()
     parser.feed(markup)
     parser.close()
     return parser.fields
+
+
+# Backward-compatible alias for the original helper name.
+hidden_inputs = parse_hidden_form
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -232,7 +254,7 @@ class Client:
         if status != 200:
             fail("GET %s for CSRF token returned %s: %s"
                  % (path, status, body[:200]))
-        token = hidden_inputs(body).get("csrfmiddlewaretoken")
+        token = parse_hidden_form(body).get("csrfmiddlewaretoken")
         if not token:
             fail("GET %s has no csrfmiddlewaretoken hidden input" % path)
         return token
@@ -423,6 +445,210 @@ def service_token():
     print("PASS service-token")
 
 
+def _e2e_credentials():
+    """Read the e2e application's client_id/secret from passport-creds."""
+    return (secret_value("drycc-passport-e2e-key"),
+            secret_value("drycc-passport-e2e-secret"))
+
+
+def _login(client, login_path):
+    """GET the login form at login_path and POST the admin credentials.
+
+    The form carries username, password, a hidden next, and
+    csrfmiddlewaretoken. A successful login returns 302 (failed login
+    re-renders the form with 200), so the redirect is the proof of success.
+    Returns the redirect Location.
+    """
+    username = os.environ.get("PASSPORT_ADMIN_USER", "")
+    password = os.environ.get("PASSPORT_ADMIN_PASSWORD", "")
+    if not username or not password:
+        fail("PASSPORT_ADMIN_USER/PASSPORT_ADMIN_PASSWORD not exported")
+    status, _, body = client.request("GET", login_path)
+    if status != 200:
+        fail("GET %s returned %s, expected login form: %s"
+             % (login_path, status, body[:200]))
+    fields = parse_hidden_form(body)
+    token = fields.get("csrfmiddlewaretoken")
+    if not token:
+        fail("login form at %s has no csrfmiddlewaretoken" % login_path)
+    data = urllib.parse.urlencode({
+        "username": username,
+        "password": password,
+        "next": fields.get("next", ""),
+        "csrfmiddlewaretoken": token,
+    }).encode("utf-8")
+    # The form action is the bare login path; next rides in the hidden field.
+    action = urllib.parse.urlsplit(login_path).path
+    status, headers, body = client.request(
+        "POST", action, data=data,
+        headers={"Content-Type": "application/x-www-form-urlencoded"})
+    if status != 302:
+        fail("login POST returned %s, expected 302 (bad credentials?): %s"
+             % (status, body[:200]))
+    return headers.get("location", "")
+
+
+def login_session():
+    """Log the admin user in and return the authenticated Client.
+
+    The returned Client owns the session cookie jar; later scenarios reuse
+    it for authenticated requests without repeating the login dance.
+    """
+    client = Client(PASSPORT_URL)
+    _login(client, "/user/login/")
+    return client
+
+
+def _authorize_grant(scopes, nonce=None):
+    """Run the browser-like authorization-code + PKCE flow up to the code.
+
+    GET authorize (unauthenticated) -> login redirect -> POST credentials ->
+    GET the consent form -> POST allow=Authorize -> read code from Location.
+    The final redirect is never followed. Returns the fields needed to
+    exchange the code at /oauth/token/ (the correct code_verifier included).
+    """
+    client_id, client_secret = _e2e_credentials()
+    verifier = secrets.token_urlsafe(48)
+    challenge = pkce_challenge(verifier)
+    state = secrets.token_urlsafe(16)
+    nonce = nonce if nonce is not None else secrets.token_urlsafe(16)
+    url = authorize_url(PASSPORT_URL, client_id, E2E_REDIRECT_URI, scopes,
+                        state, challenge, nonce=nonce)
+    split = urllib.parse.urlsplit(url)
+    path = split.path + ("?" + split.query if split.query else "")
+
+    client = Client(PASSPORT_URL)
+    # 1. Unauthenticated authorize request redirects to the login form.
+    status, headers, body = client.request("GET", path)
+    if status != 302:
+        fail("unauthenticated GET authorize returned %s, expected 302: %s"
+             % (status, body[:200]))
+    login_location = headers.get("location", "")
+    if "/user/login/" not in login_location:
+        fail("authorize redirect did not point to login: %s" % login_location)
+    # 2-3. Log in; the hidden next returns us to the authorize URL.
+    _login(client, login_location)
+    # 4. Authenticated authorize request renders the consent form.
+    status, _, body = client.request("GET", path)
+    if status != 200:
+        fail("authenticated GET authorize returned %s, expected form: %s"
+             % (status, body[:200]))
+    fields = parse_hidden_form(body)
+    for key in ("csrfmiddlewaretoken", "client_id", "response_type",
+                "code_challenge", "code_challenge_method"):
+        if not fields.get(key):
+            fail("authorize form missing hidden field %s" % key)
+    if fields["code_challenge"] != challenge:
+        fail("authorize form code_challenge does not match the request")
+    if fields["code_challenge_method"] != "S256":
+        fail("authorize form code_challenge_method is %r, expected S256"
+             % fields["code_challenge_method"])
+    # 5. Approve; read the code from Location, never follow the redirect.
+    fields["allow"] = "Authorize"
+    data = urllib.parse.urlencode(fields).encode("utf-8")
+    status, headers, body = client.request(
+        "POST", "/oauth/authorize/", data=data,
+        headers={"Content-Type": "application/x-www-form-urlencoded"})
+    if status != 302:
+        fail("authorize POST returned %s, expected 302: %s"
+             % (status, body[:200]))
+    location = headers.get("location", "")
+    if not location.startswith(E2E_REDIRECT_URI):
+        fail("authorize redirect is not the e2e callback: %s" % location)
+    code = extract_code_from_location(location)
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(location).query)
+    if query.get("state") != [state]:
+        fail("authorize redirect state mismatch: %s" % location)
+    return {
+        "client_id": client_id,
+        "client_secret": client_secret,
+        "redirect_uri": E2E_REDIRECT_URI,
+        "code": code,
+        "code_verifier": verifier,
+        "state": state,
+        "nonce": nonce,
+    }
+
+
+def _exchange_code(grant, verifier=None):
+    """POST /oauth/token/ for an authorization_code grant.
+
+    verifier overrides the grant's correct code_verifier (negative cases).
+    Returns (status, parsed_json).
+    """
+    fields = {
+        "grant_type": "authorization_code",
+        "code": grant["code"],
+        "redirect_uri": grant["redirect_uri"],
+        "client_id": grant["client_id"],
+        "client_secret": grant["client_secret"],
+        "code_verifier": (verifier if verifier is not None
+                          else grant["code_verifier"]),
+    }
+    client = Client(PASSPORT_URL)
+    return client.json("POST", "/oauth/token/", fields=fields)
+
+
+def authorize_and_token(scopes, nonce=None):
+    """Full authorization-code + S256 PKCE flow; return the token response.
+
+    The returned dict carries at least access_token, refresh_token,
+    id_token (when openid is requested), scope, and the nonce that was sent.
+    Shared by login_pkce and the OIDC-claims scenario.
+    """
+    grant = _authorize_grant(scopes, nonce=nonce)
+    status, doc = _exchange_code(grant)
+    if status != 200:
+        fail("authorization_code token request returned %s (error=%s: %s)"
+             % (status, doc.get("error"),
+                str(doc.get("error_description"))[:200]))
+    required = ["access_token", "refresh_token", "scope"]
+    if "openid" in scopes.split():
+        required.append("id_token")
+    for key in required:
+        if not doc.get(key):
+            fail("token response has no %s" % key)
+    result = dict(doc)
+    result["nonce"] = grant["nonce"]
+    return result
+
+
+def login_pkce():
+    """Authorization-code + S256 PKCE scenario, including negative cases."""
+    scopes = E2E_SCOPES
+    tokens = authorize_and_token(scopes)
+    if tokens["scope"] != scopes:
+        fail("token scope %r differs from requested %r"
+             % (tokens["scope"], scopes))
+    ok("authorization-code + S256 PKCE tokens issued "
+       "(scope=%s, access length=%d, id_token length=%d)"
+       % (tokens["scope"], len(tokens["access_token"]),
+          len(tokens["id_token"])))
+
+    # Negative: a wrong code_verifier must be rejected with invalid_grant.
+    grant = _authorize_grant(scopes)
+    wrong = secrets.token_urlsafe(48)
+    while wrong == grant["code_verifier"]:
+        wrong = secrets.token_urlsafe(48)
+    status, doc = _exchange_code(grant, verifier=wrong)
+    if status != 400 or doc.get("error") != "invalid_grant":
+        fail("wrong verifier: expected 400 invalid_grant, got %s %s"
+             % (status, doc))
+    ok("wrong code_verifier rejected (400 invalid_grant)")
+
+    # Negative: a replayed authorization code must be rejected.
+    grant = _authorize_grant(scopes)
+    status, doc = _exchange_code(grant)
+    if status != 200:
+        fail("replay setup: first exchange returned %s: %s" % (status, doc))
+    status, doc = _exchange_code(grant)
+    if status != 400 or doc.get("error") != "invalid_grant":
+        fail("replayed code: expected 400 invalid_grant, got %s %s"
+             % (status, doc))
+    ok("replayed authorization code rejected (400 invalid_grant)")
+    print("PASS login-pkce")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -430,11 +656,15 @@ def main():
                    help="assert install, migration, and seed state")
     sub.add_parser("service-token",
                    help="assert client-credentials tokens and scope rejection")
+    sub.add_parser("login-pkce",
+                   help="assert authorization-code + S256 PKCE login flow")
     args = parser.parse_args()
     if args.command == "install-migrate":
         cmd_install_migrate()
     elif args.command == "service-token":
         service_token()
+    elif args.command == "login-pkce":
+        login_pkce()
     else:
         fail("unknown command: %s" % args.command)
 

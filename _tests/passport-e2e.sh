@@ -47,7 +47,7 @@ fi
 
 # Scenario registry. Later tasks populate these lists and add the matching
 # scenario_<name> functions; scenario bodies call e2e_client.py.
-CORE_SCENARIOS=(install-migrate service-token)
+CORE_SCENARIOS=(install-migrate service-token login-pkce)
 EXTENDED_SCENARIOS=()
 
 scenario_install_migrate() {
@@ -56,6 +56,10 @@ scenario_install_migrate() {
 
 scenario_service_token() {
   python3 "$SCRIPT_DIR/e2e_client.py" service-token
+}
+
+scenario_login_pkce() {
+  python3 "$SCRIPT_DIR/e2e_client.py" login-pkce
 }
 
 selected_scenarios() {

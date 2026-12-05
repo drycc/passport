@@ -65,6 +65,23 @@ class AuthorizeUrlTest(unittest.TestCase):
         self.assertNotIn("code_verifier", self.url)
         self.assertNotIn(self.verifier, self.url)
 
+    def test_plain_method_rejected(self):
+        # The test deployment sets PKCE_REQUIRED and
+        # COMPLIANT_BCP_RFC9700_PKCE_METHOD, so only S256 is usable.
+        with self.assertRaises(ValueError):
+            e2e_client.authorize_url(
+                "http://127.0.0.1:18080", "e2e-client-id",
+                "https://e2e.invalid/callback", "openid profile email",
+                "state-123", self.challenge, method="plain")
+
+    def test_nonce_included_when_provided(self):
+        url = e2e_client.authorize_url(
+            "http://127.0.0.1:18080", "e2e-client-id",
+            "https://e2e.invalid/callback", "openid profile email",
+            "state-123", self.challenge, nonce="nonce-abc")
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        self.assertEqual(query["nonce"], ["nonce-abc"])
+
 
 class ExtractCodeTest(unittest.TestCase):
     def test_extracts_code_parameter(self):
@@ -81,6 +98,61 @@ class ExtractCodeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             e2e_client.extract_code_from_location(
                 "https://e2e.invalid/callback?code=&state=state-123")
+
+    def test_error_redirect_rejected(self):
+        # An error redirect (e.g. plain PKCE rejected by the server) must
+        # never be mistaken for a successful authorization.
+        with self.assertRaises(ValueError):
+            e2e_client.extract_code_from_location(
+                "https://e2e.invalid/callback?error=invalid_request"
+                "&error_description=Unsupported+code_challenge_method"
+                "&state=state-123")
+
+
+class ParseHiddenFormTest(unittest.TestCase):
+    """The authorization consent form posts its hidden fields back to
+    /oauth/authorize/; parse_hidden_form must recover every one of them."""
+
+    AUTHORIZE_FORM = """<html><body>
+    <form id="authorizationForm" method="post">
+      <input type="hidden" name="csrfmiddlewaretoken" value="csrf-xyz">
+      <input type="hidden" name="redirect_uri"
+             value="https://e2e.invalid/callback">
+      <input type="hidden" name="scope" value="openid profile email">
+      <input type="hidden" name="nonce" value="">
+      <input type="hidden" name="client_id" value="e2e-client-id">
+      <input type="hidden" name="state" value="state-123">
+      <input type="hidden" name="response_type" value="code">
+      <input type="hidden" name="code_challenge"
+             value="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM">
+      <input type="hidden" name="code_challenge_method" value="S256">
+      <input type="hidden" name="claims" value="">
+      <input type="hidden" name="resource" value="">
+      <input type="submit" name="allow" value="Authorize">
+    </form></body></html>"""
+
+    def test_extracts_authorization_fields(self):
+        fields = e2e_client.parse_hidden_form(self.AUTHORIZE_FORM)
+        self.assertEqual(fields["csrfmiddlewaretoken"], "csrf-xyz")
+        self.assertEqual(fields["client_id"], "e2e-client-id")
+        self.assertEqual(fields["response_type"], "code")
+        self.assertEqual(fields["state"], "state-123")
+        self.assertEqual(fields["code_challenge"],
+                         "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+        self.assertEqual(fields["code_challenge_method"], "S256")
+
+    def test_extracts_remaining_hidden_fields(self):
+        fields = e2e_client.parse_hidden_form(self.AUTHORIZE_FORM)
+        self.assertEqual(fields["redirect_uri"],
+                         "https://e2e.invalid/callback")
+        self.assertEqual(fields["scope"], "openid profile email")
+        self.assertEqual(fields["nonce"], "")
+        self.assertEqual(fields["claims"], "")
+        self.assertEqual(fields["resource"], "")
+
+    def test_submit_button_not_captured(self):
+        fields = e2e_client.parse_hidden_form(self.AUTHORIZE_FORM)
+        self.assertNotIn("allow", fields)
 
 
 class HiddenInputsTest(unittest.TestCase):
