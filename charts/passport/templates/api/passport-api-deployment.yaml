@@ -47,16 +47,28 @@ spec:
         args: {{- include "common.tplvalues.render" (dict "value" .Values.diagnosticMode.args "context" $) | nindent 10 }}
         {{- end }}
         {{- if not .Values.diagnosticMode.enabled }}
+        # Django's ALLOWED_HOSTS is ['.<platformDomain>'], so kubelet probes
+        # must use the passport host instead of the pod IP.
         livenessProbe:
           httpGet:
             path: /healthz
             port: 8000
+            {{- if .Values.global.platformDomain }}
+            httpHeaders:
+              - name: Host
+                value: {{ printf "drycc-passport.%s" .Values.global.platformDomain | quote }}
+            {{- end }}
           initialDelaySeconds: 30
           timeoutSeconds: 10
         readinessProbe:
           httpGet:
             path: /readiness
             port: 8000
+            {{- if .Values.global.platformDomain }}
+            httpHeaders:
+              - name: Host
+                value: {{ printf "drycc-passport.%s" .Values.global.platformDomain | quote }}
+            {{- end }}
           initialDelaySeconds: 30
           timeoutSeconds: 10
           periodSeconds: 5
