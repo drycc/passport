@@ -304,7 +304,8 @@ These are my calls, open to correction:
 
 ## 10. Left to the builder
 
-- Pin exact versions for kind, PostgreSQL, Valkey, Mailpit, and their images.
+- Pin the fixture images and the kind version used only when `kind` is absent;
+  the host kind is authoritative and its version is recorded.
 - Decide the exact test application scopes and redirect URI.
 - Decide whether the core profile runs on every PR or only a subset, given the
   shared `type: e2e` agent capacity.

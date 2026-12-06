@@ -48,8 +48,9 @@ e2e_cluster_name() {
   fi
 }
 
-# Pinned tool and fixture versions. Keep the fixture images in sync with
-# _tests/deps.yaml.
+# Tool and fixture versions. KIND_VERSION is used only when kind is absent;
+# the host kind is authoritative (Controller/Database convention). Keep the
+# fixture images in sync with _tests/deps.yaml.
 KIND_VERSION=${KIND_VERSION:-v0.32.0}
 E2E_POSTGRES_IMAGE="docker.io/library/postgres:17-alpine"
 E2E_VALKEY_IMAGE="docker.io/valkey/valkey:8-alpine"
@@ -88,16 +89,16 @@ setup_kind() {
       "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
     chmod +x "$E2E_TMP/bin/kind"
   fi
-  # Preflight: pin kind and helm behavior by asserting versions.
+  # Preflight: record the tools. Install KIND_VERSION only when kind is
+  # absent; otherwise use the host kind and record its version. Helm v3 and
+  # v4 both run the suite.
   local kind_actual helm_actual
   kind_actual=$(kind version 2> /dev/null | awk '{print $2}')
-  if [ "$kind_actual" != "$KIND_VERSION" ]; then
-    fail "kind $KIND_VERSION required, found ${kind_actual:-unknown}; install the pinned kind or set KIND_VERSION"
-  fi
   helm_actual=$(helm version --short 2> /dev/null)
+  log "preflight: kind=${kind_actual:-unknown} helm=${helm_actual:-unknown}"
   case "$helm_actual" in
-    v4.*) ;;
-    *) fail "helm v4 required, found ${helm_actual:-unknown}" ;;
+    v3.* | v4.*) ;;
+    *) fail "helm v3 or v4 required, found ${helm_actual:-unknown}" ;;
   esac
   if [ "${E2E_REUSE:-0}" = "1" ] && kind get clusters 2> /dev/null | grep -qx "$CLUSTER"; then
     log "reuse kind cluster $CLUSTER"

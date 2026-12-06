@@ -26,11 +26,11 @@ scenarios against the deployed service.
 - Network access to `$DEV_REGISTRY` (default `registry.drycc.cc`) for base
   images
 
-Pinned versions, asserted at preflight or pinned in fixtures:
+Tool versions:
 
-- kind `$KIND_VERSION` (default `v0.32.0`); a different installed version
-  fails preflight unless `KIND_VERSION` matches it
-- helm v4 (asserted at preflight)
+- kind: the host-provided version is authoritative and recorded;
+  `KIND_VERSION` (default `v0.32.0`) is installed only when `kind` is absent
+- helm v3 or v4 (asserted at preflight)
 - PostgreSQL `docker.io/library/postgres:17-alpine`, Valkey
   `docker.io/valkey/valkey:8-alpine`, and Mailpit
   `docker.io/axllent/mailpit:v1.34.1` (`deps.yaml`, preloaded into the node)
@@ -90,7 +90,7 @@ other means.
 | `DEV_REGISTRY` | Image registry for built/pulled images (default `registry.drycc.cc`) |
 | `CODENAME` | Debian codename for the dev images (default `trixie`) |
 | `VERSION` | Image tag (default `git-<short-sha>`) |
-| `KIND_VERSION` | Pinned kind version asserted at preflight (default `v0.32.0`) |
+| `KIND_VERSION` | Version to install when `kind` is absent (default `v0.32.0`); the host kind is used as-is and recorded. |
 | `E2E_IMAGE_TAG` | Overrides the chart `imageTag` at install time (defaults to `VERSION`). Point it at a tag that was never loaded to exercise the install failure path. |
 
 ## Scenarios
