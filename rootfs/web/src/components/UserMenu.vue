@@ -134,8 +134,14 @@ export default {
 
         onBeforeMount(async () => {
             if (!props.user) {
-                const res = await getUser()
-                state.currentUser = normalizeUser(res)
+                try {
+                    const res = await getUser()
+                    state.currentUser = normalizeUser(res)
+                } catch {
+                    // A late or failed request (e.g. one that settles after
+                    // unmount) must not surface as an unhandled rejection;
+                    // keep the placeholder user.
+                }
             }
         })
 
