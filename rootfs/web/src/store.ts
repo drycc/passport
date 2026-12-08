@@ -3,7 +3,7 @@ import { getSettings } from './services/settings'
 
 export const globalState = reactive({
     dashboardUrl: '/',
-    contactSupportUrl: 'https://community.drycc.cc/',
+    contactSupportUrl: 'https://github.com/orgs/drycc/discussions',
     settingsLoaded: false,
     unreadCount: 0,
     // Bumped whenever the user's message read-state changes (e.g. mark-all-read,

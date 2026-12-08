@@ -14,7 +14,7 @@ class AppSettingsViewSet(GenericViewSet):
             "dashboard_url": getattr(settings, 'DASHBOARD_URL', '/'),
             "contact_support_url": getattr(
                 settings, 'CONTACT_SUPPORT_URL',
-                'https://community.drycc.cc/'
+                'https://github.com/orgs/drycc/discussions'
             ),
             "registration_enabled": getattr(settings, 'REGISTRATION_ENABLED', False),
         })
