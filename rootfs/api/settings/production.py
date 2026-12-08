@@ -36,7 +36,8 @@ REGISTRATION_ENABLED = os.environ.get('REGISTRATION_ENABLED', 'false').lower() =
 # URLs for the application
 DASHBOARD_URL = os.environ.get('DASHBOARD_URL', '/')
 # Contact support URL, which can be a mailto: link or a link to a support ticket system
-CONTACT_SUPPORT_URL = os.environ.get('CONTACT_SUPPORT_URL', 'https://github.com/orgs/drycc/discussions')
+CONTACT_SUPPORT_URL = os.environ.get(
+    'CONTACT_SUPPORT_URL', 'https://github.com/orgs/drycc/discussions')
 
 # Silence two security messages around SSL as router takes care of them
 # https://docs.djangoproject.com/en/2.2/ref/checks/#security
