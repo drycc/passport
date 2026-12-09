@@ -23,8 +23,8 @@ scenarios against the deployed service.
   temporary `PATH` directory if not already installed
 - `kubectl`, `helm`, `git`, `curl`, `python3`
 - Enough CPU/memory/disk on the runner for one kind control-plane node
-- Network access to `$DEV_REGISTRY` (default `registry.drycc.cc`) for base
-  images
+- Network access to `$DEV_REGISTRY` for base images; `DEV_REGISTRY` and
+  `CODENAME` are required and injected by Woodpecker secrets (no defaults)
 
 Tool versions:
 
@@ -87,8 +87,8 @@ other means.
 | `E2E_REUSE=1` | Reuse the fixed cluster `drycc-passport-e2e-dev` across runs (development only; its kubeconfig lives in `~/.cache/drycc-passport-e2e/`). Never combine with CI. |
 | `E2E_KEEP=1` | On failure, keep the kind cluster and all artifacts for inspection; otherwise `cleanup` deletes exactly the one cluster this run created (never other clusters) and the temporary directory. |
 | `E2E_ONLY` | Run a single scenario, e.g. `E2E_ONLY=install-migrate`. Scenario names use hyphens on the command line and in `E2E_ONLY`; the orchestrator maps them to `scenario_*` shell functions. |
-| `DEV_REGISTRY` | Image registry for built/pulled images (default `registry.drycc.cc`) |
-| `CODENAME` | Debian codename for the dev images (default `trixie`) |
+| `DEV_REGISTRY` | Image registry for built/pulled images (required, Woodpecker-injected; no default) |
+| `CODENAME` | Debian codename for the dev images (required, Woodpecker-injected; no default) |
 | `VERSION` | Image tag (default `git-<short-sha>`) |
 | `KIND_VERSION` | Version to install when `kind` is absent (default `v0.32.0`); the host kind is used as-is and recorded. |
 | `E2E_IMAGE_TAG` | Overrides the chart `imageTag` at install time (defaults to `VERSION`). Point it at a tag that was never loaded to exercise the install failure path. |

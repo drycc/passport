@@ -1,5 +1,6 @@
 ARG CODENAME
-FROM registry.drycc.cc/drycc/base:${CODENAME} as build-app
+ARG DEV_REGISTRY
+FROM ${DEV_REGISTRY}/drycc/base:${CODENAME} as build-app
 
 ADD web /web
 WORKDIR /web
@@ -13,7 +14,7 @@ RUN install-stack node $NODE_VERSION && . init-stack \
 
 
 ARG CODENAME
-FROM registry.drycc.cc/drycc/base:${CODENAME}
+FROM ${DEV_REGISTRY}/drycc/base:${CODENAME}
 
 ARG DRYCC_UID=1001 \
   DRYCC_GID=1001 \

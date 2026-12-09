@@ -72,7 +72,7 @@ Expected: PASS.
 - [ ] **Step 4: Verify syntax and quoting**
 
 Run: `bash -n _tests/e2e_lib.sh _tests/passport-e2e.sh _tests/test_e2e_lib.sh`
-Run: `podman run -v "$PWD":/workdir -w /workdir "${DEV_REGISTRY:-registry.drycc.cc}/drycc/go-dev" shellcheck _tests/*.sh`
+Run: `podman run -v "$PWD":/workdir -w /workdir "${DEV_REGISTRY}/drycc/go-dev" shellcheck _tests/*.sh`
 Expected: no syntax or ShellCheck errors.
 
 - [ ] **Step 5: Write `_tests/README.md`**
