@@ -54,7 +54,7 @@
 
                                                 
                                             </div>
-                                            <div style="display: none" class="text-red-500 text-[13px] mt-1">提示信息</div>
+                                            <div style="display: none" class="text-red-500 text-[13px] mt-1">Hint message</div>
                                         </form>
                                     </div>
                                     <span class="confirmable-action"> </span>

@@ -40,7 +40,7 @@
 
 - [ ] **Step 1: Write failing tests first.** Add: (a) two stale instances R0→R1 with only one upstream call and identical instance/DB state; (b) real `DryccTransactionTestCase` + ThreadPoolExecutor concurrent refresh with one upstream call, bounded waits, and worker connection cleanup; (c) nonexpired locked-row reuse; (d) upstream exception leaves no partial state and a later retry succeeds; (e) ORM spy proves lock/read uses `default` under replica routing.
 - [ ] **Step 2: Verify RED.** Run `rootfs/api/tests/test_token.py`; expect repeated upstream calls/stale caller state before implementation. Concurrency failure must be a real assertion, not an unbounded hang.
-- [ ] **Step 3: Implement the minimal model method.** Use blocking row lock, lock后 second expiry check, save the current row, and synchronize both paths. Keep remote refresh inside the per-row transaction; Task 2 bounds its HTTP time.
+- [ ] **Step 3: Implement the minimal model method.** Use a blocking row lock, perform a second expiry check after locking, save the current row, and synchronize both paths. Keep remote refresh inside the per-row transaction; Task 2 bounds its HTTP time.
 - [ ] **Step 4: Verify GREEN.** Run focused token tests and existing authentication tests; expect PASS without changing unrelated model fields.
 - [ ] **Step 5: Commit.** Commit as `fix(auth): serialize controller token refreshes`.
 
