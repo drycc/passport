@@ -102,12 +102,15 @@ class Command(BaseCommand):
         return secret
 
     def _get_redirect_uri(self, item):
+        """Build the registered callback URI for a subdomain application.
+
+        Every platform endpoint serves HTTPS, so the callback is always an
+        https URI; the issuer selected for the platform certificate does not
+        change the scheme.
+        """
         prefix = item["prefix"]
         domain = os.environ.get("PLATFORM_DOMAIN")
         redirect_uri = item["redirect_uri"]
         if prefix:
-            if os.environ.get("CERT_MANAGER_ENABLED") == "true":
-                redirect_uri = f"https://{prefix}.{domain}{redirect_uri}"
-            else:
-                redirect_uri = f"http://{prefix}.{domain}{redirect_uri}"
+            redirect_uri = f"https://{prefix}.{domain}{redirect_uri}"
         return redirect_uri

@@ -174,3 +174,66 @@ class CreateOauth2ApplicationTestCase(TestCase):
         self.assertIn('[builder/key] credential source: mounted-file', out)
         self.assertIn('[builder/secret] credential source: mounted-file', out)
         self.assertIn('Drycc builder app created', out)
+
+    def _subdomain_app(self, **overrides):
+        item = {
+            'name': 'controller',
+            'key': '',
+            'secret': '',
+            'prefix': 'drycc',
+            'grant_type': 'internal',
+            'client_type': 'confidential',
+            'allowed_scopes': 'openid profile email',
+            'redirect_uri': '/v2/complete/drycc/',
+        }
+        item.update(overrides)
+        return item
+
+    def test_subdomain_redirect_uri_is_https_without_env(self):
+        env = dict(os.environ)
+        env.pop('CERT_MANAGER_ENABLED', None)
+        env['PLATFORM_DOMAIN'] = 'example.test'
+        with mock.patch.dict(os.environ, env, clear=True):
+            self._run([self._subdomain_app()])
+
+        app = Application.objects.get(name='controller')
+        self.assertEqual(
+            app.redirect_uris,
+            'https://drycc.example.test/v2/complete/drycc/',
+        )
+
+    def test_subdomain_redirect_uri_is_https_when_flag_disabled(self):
+        with mock.patch.dict(os.environ, {
+            'PLATFORM_DOMAIN': 'example.test',
+            'CERT_MANAGER_ENABLED': 'false',
+        }):
+            self._run([self._subdomain_app()])
+
+        app = Application.objects.get(name='controller')
+        self.assertEqual(
+            app.redirect_uris,
+            'https://drycc.example.test/v2/complete/drycc/',
+        )
+
+    def test_subdomain_redirect_uri_is_https_when_flag_enabled(self):
+        with mock.patch.dict(os.environ, {
+            'PLATFORM_DOMAIN': 'example.test',
+            'CERT_MANAGER_ENABLED': 'true',
+        }):
+            self._run([self._subdomain_app()])
+
+        app = Application.objects.get(name='controller')
+        self.assertEqual(
+            app.redirect_uris,
+            'https://drycc.example.test/v2/complete/drycc/',
+        )
+
+    def test_application_without_prefix_keeps_its_redirect_uri(self):
+        with mock.patch.dict(os.environ, {
+            'PLATFORM_DOMAIN': 'example.test',
+            'CERT_MANAGER_ENABLED': 'false',
+        }):
+            self._run([self._m2m_app(redirect_uri='')])
+
+        app = Application.objects.get(name='builder')
+        self.assertEqual(app.redirect_uris, '')

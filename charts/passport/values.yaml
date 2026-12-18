@@ -169,5 +169,8 @@ global:
   #
   # This will be the hostname that is used to build endpoints such as "drycc.$HOSTNAME"
   platformDomain: ""
-  # Whether cert_passport is enabled to automatically generate passport certificates
-  certManagerEnabled: true
+  # How the platform certificate is issued. Every platform endpoint serves
+  # HTTPS; Passport registers https OAuth callbacks in either mode.
+  #   acme       publicly trusted certificate (public domain required)
+  #   selfSigned cert-manager self-signed certificate (private/IP names)
+  certificateIssuer: selfSigned

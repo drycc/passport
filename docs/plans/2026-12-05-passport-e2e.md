@@ -104,7 +104,7 @@ git commit -m "test(e2e): add passport kind harness skeleton"
 - `install_passport`: `helm upgrade --install passport charts/passport -n drycc -f _tests/values.yaml --set imageTag=$VERSION --wait`.
 - Exported for the client: `PASSPORT_URL=http://127.0.0.1:18080`, `PASSPORT_ADMIN_USER`, `PASSPORT_ADMIN_PASSWORD`, `PASSPORT_INTERNAL_URL=http://drycc-passport.drycc.svc`.
 - `deps.yaml` objects: `postgres` Deployment/Service (port 5432, `POSTGRES_DB=passport`, `POSTGRES_USER=postgres`, readiness via `pg_isready -d passport`), `valkey` Deployment/Service (port 6379), both in the `drycc` namespace.
-- `values.yaml`: `databaseUrl=postgres://postgres:postgres@postgres.drycc.svc:5432/passport`, `databaseReplicaUrl` the same, `valkeyUrl=redis://valkey.drycc.svc:6379/1`, `imagePullPolicy: IfNotPresent`, `global.platformDomain: example.test`, `global.certManagerEnabled: false`, and the full `initApplications` list (controller, grafana, builder, manager, e2e). The `e2e` entry uses `grant_type: authorization-code`, `client_type: confidential`, `prefix: ""`, `redirect_uri: https://e2e.invalid/callback`, and `allowed_scopes: openid profile email`.
+- `values.yaml`: `databaseUrl=postgres://postgres:postgres@postgres.drycc.svc:5432/passport`, `databaseReplicaUrl` the same, `valkeyUrl=redis://valkey.drycc.svc:6379/1`, `imagePullPolicy: IfNotPresent`, `global.platformDomain: example.test`, `global.certificateIssuer: selfSigned`, and the full `initApplications` list (controller, grafana, builder, manager, e2e). The `e2e` entry uses `grant_type: authorization-code`, `client_type: confidential`, `prefix: ""`, `redirect_uri: https://e2e.invalid/callback`, and `allowed_scopes: openid profile email`.
 
 - [ ] **Step 1: Write the failing install assertions**
 

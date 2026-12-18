@@ -22,8 +22,6 @@ env:
   value: {{ .Chart.AppVersion }}
 - name: PLATFORM_DOMAIN
   value: {{ .Values.global.platformDomain }}
-- name: CERT_MANAGER_ENABLED
-  value: "{{ .Values.global.certManagerEnabled }}"
 {{- if (.Values.valkeyUrl) }}
 - name: DRYCC_VALKEY_URL
   valueFrom:
