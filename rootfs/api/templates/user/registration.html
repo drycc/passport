@@ -30,7 +30,7 @@
         </div>
         {% if h_captcha_key %}
         <div class="form-group">
-            <div class="h-captcha" data-sitekey="{{ h_captcha_key }}"></div>
+            <div class="h-captcha" data-sitekey="{{ h_captcha_key }}" data-theme="dark"></div>
             <div class="error" role="alert">{{ form.h_captcha_token.errors }}</div>
         </div>
         {% endif %}

@@ -11,8 +11,8 @@ function escapeHtml(content: string): string {
 
 export function formatMessageContent(content: string): string {
     return escapeHtml(content)
-        .replace(/&lt;b&gt;(.*?)&lt;\/b&gt;/g, '<strong class="font-semibold text-slate-800">$1</strong>')
-        .replace(/&lt;code&gt;(.*?)&lt;\/code&gt;/g, '<code class="bg-rose-50 text-rose-600 px-1.5 py-0.5 rounded border border-rose-100/60 text-[0.85em] font-mono leading-none">$1</code>')
+        .replace(/&lt;b&gt;(.*?)&lt;\/b&gt;/g, '<strong class="font-semibold text-ink">$1</strong>')
+        .replace(/&lt;code&gt;(.*?)&lt;\/code&gt;/g, '<code class="bg-rose-500/10 text-rose-300 px-1.5 py-0.5 rounded border border-rose-500/30 text-[0.85em] font-mono leading-none">$1</code>')
 }
 
 export function safeActionUrl(value: string | undefined): string {

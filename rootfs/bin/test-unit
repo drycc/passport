@@ -22,3 +22,9 @@ start_valkey
 creating_rsa_key
 python3 manage.py check
 coverage run manage.py test --settings=api.settings.testing --noinput api
+
+# web unit tests: node comes from the image node stack, node_modules from
+# the bind mount (bootstrapped inside the container when the host lacks them)
+cd web
+[[ -x node_modules/.bin/vitest ]] || npm_config_fetch_retries=5 npm_config_fetch_retry_mintimeout=15000 npm_config_fetch_retry_maxtimeout=120000 npm ci --ignore-scripts
+node_modules/.bin/vitest run

@@ -13,6 +13,20 @@ The OAuth 2.0 API server for Drycc Workflow: user identity and
 OAuth/OIDC. The image is a Django application in `rootfs/` with its Vue
 web UI in `rootfs/web`.
 
+## Visual Identity and Web UI
+
+The website dark design tokens (`../website/sass/_site.scss`) and canonical
+mark (`drycc/.github/assets/drycc-mark.svg`) are the visual baseline for
+`rootfs/web` and the user-facing Django templates. Use the semantic tokens in
+`rootfs/web/src/styles/unified.css` (canvas/surface/line/ink/brand), self-hosted
+Open Sans/Fira Mono with their upstream license texts (Open Sans Apache-2.0, Fira Mono OFL-1.1), and the documented accessibility
+overrides (solid buttons `#2563eb`/`#1d4ed8`; `#737373` disabled/decorative
+only). Keep favicon assets Vite-processed under `src/assets/icons/` so
+production serves them under `STATIC_URL` `/assets/`, not as root `public/`
+files. Passport-local scope is recorded in
+`docs/specs/2026-12-27-brand-restyle-design.md`; the cross-repository contract
+is in `../workflow/docs/specs/2026-12-27-drycc-brand-refresh-design.md`.
+
 ## Build and Test
 
 - `make test` — `test-style` plus `test-unit`

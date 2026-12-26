@@ -4,12 +4,20 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#171717">
+    <link rel="icon" type="image/svg+xml" href="{% static 'icons/favicon.svg' %}">
     <title>{% block title %}Drycc CaaS{% endblock %}</title>
     <link rel="stylesheet" href="{% static 'css/main.css' %}" type="text/css">
     {% block extra_head %}{% endblock %}
 </head>
 <body>
-    <div class="page-wrap gradient-primary">
+    <div class="page-wrap">
+        <header class="site-header">
+            <a class="site-brand" href="/" aria-label="Drycc">
+                <img class="site-brand-mark" src="{% static 'icons/logo.svg' %}" alt="" width="44" height="44">
+                <span>Drycc</span>
+            </a>
+        </header>
         <div class="container">
             {% block content %}{% endblock %}
         </div>

@@ -1,26 +1,26 @@
 <!-- App list page -->
 <template>
-<div class="min-h-screen bg-slate-50 flex flex-col font-sans" :id="'vue-content-'+Math.random().toString(36).substring(2)">
+<div class="min-h-screen bg-canvas flex flex-col font-sans" :id="'vue-content-'+Math.random().toString(36).substring(2)">
     <nav-bar :user="user" />
     <main class="max-w-[1600px] w-full mx-auto p-6 flex flex-col lg:flex-row gap-6 flex-1">
         <account-sidebar :is-account-setting-active="true"  />
         <section class="flex-1 flex flex-col">
-        <div class="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden flex-1 flex flex-col min-h-[600px]">
+        <div class="bg-surface rounded-lg shadow-sm border border-line overflow-hidden flex-1 flex flex-col min-h-[600px]">
             <!-- Header -->
-            <div class="px-6 py-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="px-6 py-5 border-b border-line-soft flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                    <h2 class="text-lg font-medium text-slate-800">Account Settings</h2>
-                    <p class="text-sm text-slate-500 mt-1">Manage your personal information, security settings, and linked accounts.</p>
+                    <h2 class="text-lg font-medium text-ink">Account Settings</h2>
+                    <p class="text-sm text-ink-400 mt-1">Manage your personal information, security settings, and linked accounts.</p>
                 </div>
             </div>
-            <div class="flex flex-col w-full divide-y divide-slate-100">
+            <div class="flex flex-col w-full divide-y divide-line-soft">
             <div>
                 <div class="p-6 sm:p-8 flex flex-col md:flex-row gap-8">
                     <div class="md:w-1/3 flex-shrink-0">
-                        <h3 class="text-base font-medium text-slate-800 mb-1">
+                        <h3 class="text-base font-medium text-ink mb-1">
                             Profile
                         </h3>
-                        <p class="text-sm text-slate-500 leading-relaxed md:pr-4">
+                        <p class="text-sm text-ink-400 leading-relaxed md:pr-4">
                             Manage your basic account details. Your username is your unique identity on the platform.
                         </p>
                     </div>
@@ -31,11 +31,11 @@
                             <div class="space-y-5">
                                 <div>
                                     <div>
-                                        <label class="block text-[13px] font-medium text-slate-700 mb-1.5" for="name">Username
+                                        <label class="block text-[13px] font-medium text-ink-200 mb-1.5" for="name">Username
                                         </label>
                                         <div class="flex items-center gap-3">
                                             <input autocomplete="off" placeholder="Your name"  id="username" :value="user.username"
-                                                    class="flex-1 px-3 py-2 text-[13px] text-slate-700 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors disabled:bg-slate-50 disabled:text-slate-500"
+                                                    class="flex-1 px-3 py-2 text-[13px] text-ink-200 bg-surface border border-line rounded-md focus:outline-none focus:ring-2 focus:ring-brand-400/30 focus:border-brand-400 transition-colors disabled:bg-surface-2 disabled:text-ink-500"
                                                     disabled
                                                     type="text">
                                         </div>
@@ -44,17 +44,17 @@
                                 <div>
                                     <div>
                                         <form role="form">
-                                            <label class="block text-[13px] font-medium text-slate-700 mb-1.5"
+                                            <label class="block text-[13px] font-medium text-ink-200 mb-1.5"
                                                    for="new-e-mail">Email
                                                 Address</label>
                                             <div class="flex items-center gap-3">
                                                 <input autocomplete="off" placeholder="Your email address" @input="emailInputChange($event)"  id="new-e-mail" :value=user.email
-                                                       class="flex-1 px-3 py-2 text-[13px] text-slate-700 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors disabled:bg-slate-50 disabled:text-slate-500"
+                                                       class="flex-1 px-3 py-2 text-[13px] text-ink-200 bg-surface border border-line rounded-md focus:outline-none focus:ring-2 focus:ring-brand-400/30 focus:border-brand-400 transition-colors disabled:bg-surface-2 disabled:text-ink-500"
                                                        type="email">
 
                                                 
                                             </div>
-                                            <div style="display: none" class="text-red-500 text-[13px] mt-1">Hint message</div>
+                                            <div style="display: none" class="text-rose-400 text-[13px] mt-1">Hint message</div>
                                         </form>
                                     </div>
                                     <span class="confirmable-action"> </span>
@@ -62,11 +62,11 @@
                                 <div>
                                     <div>
                                         <form role="form">
-                                            <label class="block text-[13px] font-medium text-slate-700 mb-1.5" for="first-name">First Name
+                                            <label class="block text-[13px] font-medium text-ink-200 mb-1.5" for="first-name">First Name
                                             </label>
                                             <div class="flex items-center gap-3">
                                                 <input autocomplete="off" placeholder="Your first name" @input="firstNameInputChange($event)" id="first-name" :value=user.first_name
-                                                       class="flex-1 px-3 py-2 text-[13px] text-slate-700 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors disabled:bg-slate-50 disabled:text-slate-500"
+                                                       class="flex-1 px-3 py-2 text-[13px] text-ink-200 bg-surface border border-line rounded-md focus:outline-none focus:ring-2 focus:ring-brand-400/30 focus:border-brand-400 transition-colors disabled:bg-surface-2 disabled:text-ink-500"
                                                        type="text">
                                                 
                                             </div>
@@ -76,11 +76,11 @@
                                 <div>
                                     <div>
                                         <form role="form">
-                                            <label class="block text-[13px] font-medium text-slate-700 mb-1.5" for="last-name">Last Name
+                                            <label class="block text-[13px] font-medium text-ink-200 mb-1.5" for="last-name">Last Name
                                             </label>
                                             <div class="flex items-center gap-3">
                                                 <input autocomplete="off" placeholder="Your last name" @input="lastNameInputChange($event)" id="last-name" :value=user.last_name
-                                                       class="flex-1 px-3 py-2 text-[13px] text-slate-700 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors disabled:bg-slate-50 disabled:text-slate-500"
+                                                       class="flex-1 px-3 py-2 text-[13px] text-ink-200 bg-surface border border-line rounded-md focus:outline-none focus:ring-2 focus:ring-brand-400/30 focus:border-brand-400 transition-colors disabled:bg-surface-2 disabled:text-ink-500"
                                                        type="text">
                                                 
                                             </div>
@@ -97,16 +97,16 @@
                                     leave-from-class="transform translate-y-0 opacity-100"
                                     leave-to-class="transform -translate-y-2 opacity-0"
                                 >
-                                    <div v-if="isProfileChanged" class="flex items-start gap-3 p-3.5 bg-primary-50/50 border border-primary-100/60 rounded-lg">
-                                        <div class="mt-0.5 flex-shrink-0 bg-white p-1.5 rounded-md shadow-sm border border-primary-100/50">
-                                            <svg class="w-4 h-4 text-primary-500" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <div v-if="isProfileChanged" class="flex items-start gap-3 p-3.5 bg-brand-500/5 border border-brand-400/30 rounded-lg">
+                                        <div class="mt-0.5 flex-shrink-0 bg-surface p-1.5 rounded-md shadow-sm border border-brand-400/30">
+                                            <svg class="w-4 h-4 text-brand-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                                 <rect width="20" height="16" x="2" y="4" rx="2"></rect>
                                                 <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
                                             </svg>
                                         </div>
                                         <div>
-                                            <h4 class="text-[13px] font-medium text-primary-900">Email Confirmation Required</h4>
-                                            <p class="text-[12.5px] text-primary-700/80 mt-0.5 leading-relaxed">
+                                            <h4 class="text-[13px] font-medium text-ink">Email Confirmation Required</h4>
+                                            <p class="text-[12.5px] text-brand-200/80 mt-0.5 leading-relaxed">
                                                 To secure your account, a verification link will be sent to your email upon updating.
                                             </p>
                                         </div>
@@ -114,7 +114,7 @@
                                 </transition>
 
                                 <div class="flex items-center justify-end mt-6">
-                                    <button class="inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-white bg-primary rounded-md hover:bg-primary-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm" :disabled="!isProfileChanged" @click="submitProfile()" type="button">
+                                    <button class="inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-white bg-brand-600 rounded-md hover:bg-brand-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm" :disabled="!isProfileChanged" @click="submitProfile()" type="button">
                                         Update Profile
                                     </button>
                                 </div>
@@ -126,11 +126,11 @@
             <div>
                 <div class="p-6 sm:p-8 flex flex-col md:flex-row gap-8">
                     <div class="md:w-1/3 flex-shrink-0">
-                        <h3 class="text-base font-medium text-slate-800 mb-1">
+                        <h3 class="text-base font-medium text-ink mb-1">
                             Password
                         </h3>
 
-                        <p class="text-sm text-slate-500 leading-relaxed md:pr-4">
+                        <p class="text-sm text-ink-400 leading-relaxed md:pr-4">
                             Ensure your account is using a secure password to stay protected.
                         </p>
                     </div>
@@ -141,40 +141,40 @@
                             <div class="space-y-5 ui-form-grid--password">
                                 <form role="form" method="POST" class="ui-password-form space-y-5">
                                     <div>
-                                        <label class="block text-sm font-medium text-slate-700 mb-1.5" for="current-password">Current Password</label>
+                                        <label class="block text-sm font-medium text-ink-200 mb-1.5" for="current-password">Current Password</label>
                                         <input name="password" @input="currentPasswordChange($event)"
                                                placeholder="enter your current password"
                                                id="current-password"
-                                               class="w-full px-3 py-2 text-sm text-slate-700 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors disabled:bg-slate-50 disabled:text-slate-500"
+                                               class="w-full px-3 py-2 text-sm text-ink-200 bg-surface border border-line rounded-md focus:outline-none focus:ring-2 focus:ring-brand-400/30 focus:border-brand-400 transition-colors disabled:bg-surface-2 disabled:text-ink-500"
                                                type="password">
                                     </div>
 
                                     <div>
-                                        <label class="block text-sm font-medium text-slate-700 mb-1.5" for="new-password">New
+                                        <label class="block text-sm font-medium text-ink-200 mb-1.5" for="new-password">New
                                             Password</label>
                                         <input placeholder="enter a new password" @input="newPasswordChange($event)"
                                                id="new-password"
-                                               class="w-full px-3 py-2 text-sm text-slate-700 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors disabled:bg-slate-50 disabled:text-slate-500"
+                                               class="w-full px-3 py-2 text-sm text-ink-200 bg-surface border border-line rounded-md focus:outline-none focus:ring-2 focus:ring-brand-400/30 focus:border-brand-400 transition-colors disabled:bg-surface-2 disabled:text-ink-500"
                                                type="password">
-                                        <p class="text-[13px] text-slate-500 mt-1">
+                                        <p class="text-[13px] text-ink-400 mt-1">
                                             Password must be 8 or more characters.
                                         </p>
                                     </div>
 
                                     <div>
-                                        <label class="block text-sm font-medium text-slate-700 mb-1.5" for="confirm-new-password">Confirm
+                                        <label class="block text-sm font-medium text-ink-200 mb-1.5" for="confirm-new-password">Confirm
                                             New Password</label>
                                         <input placeholder="enter the password again"  @input="confirmNewPasswordChange($event)"
                                                id="confirm-new-password"
-                                               class="w-full px-3 py-2 text-sm text-slate-700 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors disabled:bg-slate-50 disabled:text-slate-500"
-                                               :class="{ 'border-red-300 focus:border-red-500 focus:ring-red-500/20': passwordMismatch }"
+                                               class="w-full px-3 py-2 text-sm text-ink-200 bg-surface border border-line rounded-md focus:outline-none focus:ring-2 focus:ring-brand-400/30 focus:border-brand-400 transition-colors disabled:bg-surface-2 disabled:text-ink-500"
+                                               :class="{ 'border-rose-500/40 focus:border-rose-400 focus:ring-rose-500/30': passwordMismatch }"
                                                type="password">
-                                        <p v-if="passwordMismatch" class="text-[13px] text-red-500 mt-1">
+                                        <p v-if="passwordMismatch" class="text-[13px] text-rose-400 mt-1">
                                             Passwords do not match.
                                         </p>
                                     </div>
                                     <div class="flex justify-end mt-6">
-                                        <button class="inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-white bg-primary rounded-md hover:bg-primary-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm" :disabled="!isPasswordFormValid" @click="submitPassowrd()" type="button">
+                                        <button class="inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-white bg-brand-600 rounded-md hover:bg-brand-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-sm" :disabled="!isPasswordFormValid" @click="submitPassowrd()" type="button">
                                             Update Passwd
                                         </button>
                                     </div>
@@ -188,57 +188,57 @@
             <div>
                 <div class="p-6 sm:p-8 flex flex-col md:flex-row gap-8">
                     <div class="md:w-1/3 flex-shrink-0">
-                        <h3 class="text-base font-medium text-slate-800 mb-1">
+                        <h3 class="text-base font-medium text-ink mb-1">
                             Linked SSO
                         </h3>
-                        <p class="text-sm text-slate-500 leading-relaxed md:pr-4">
+                        <p class="text-sm text-ink-400 leading-relaxed md:pr-4">
                             Manage linked OAuth identities for faster single sign-on access.
                         </p>
                     </div>
                     <div class="md:w-2/3 flex-grow max-w-2xl">
                         <div class="ui-identities-table-wrap">
-                            <div class="w-full border border-slate-200 rounded-md shadow-sm overflow-hidden bg-white">
-                                <ul class="divide-y divide-slate-100">
-                                    <li v-for="scope in identities" :key="scope.email" class="flex flex-col sm:flex-row sm:items-center justify-between p-4 sm:p-5 hover:bg-slate-50 transition-colors gap-4">
+                            <div class="w-full border border-line rounded-md shadow-sm overflow-hidden bg-surface">
+                                <ul class="divide-y divide-line-soft">
+                                    <li v-for="scope in identities" :key="scope.email" class="flex flex-col sm:flex-row sm:items-center justify-between p-4 sm:p-5 hover:bg-surface-2 transition-colors gap-4">
                                         <div class="flex items-center gap-4">
-                                            <div class="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center flex-shrink-0">
+                                            <div class="w-10 h-10 rounded-full bg-surface border border-line flex items-center justify-center flex-shrink-0">
                                                 <template v-if="getProviderIcon(scope.provider)">
                                                     <span class="w-5 h-5 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full" v-html="getProviderIcon(scope.provider)"></span>
                                                 </template>
                                                 <template v-else-if="scope.provider === 'github'">
-                                                    <i data-lucide="github" class="w-5 h-5 text-slate-700"></i>
+                                                    <i data-lucide="github" class="w-5 h-5 text-ink-200"></i>
                                                 </template>
                                                 <template v-else-if="scope.provider === 'gitlab'">
-                                                    <i data-lucide="gitlab" class="w-5 h-5 text-orange-600"></i>
+                                                    <i data-lucide="gitlab" class="w-5 h-5 text-amber-300"></i>
                                                 </template>
                                                 <template v-else-if="scope.provider === 'gitee'">
-                                                    <i data-lucide="git-merge" class="w-5 h-5 text-red-600"></i>
+                                                    <i data-lucide="git-merge" class="w-5 h-5 text-rose-300"></i>
                                                 </template>
                                                 <template v-else>
-                                                    <span class="font-bold text-slate-400">{{ scope.provider.charAt(0).toUpperCase() }}</span>
+                                                    <span class="font-bold text-ink-400">{{ scope.provider.charAt(0).toUpperCase() }}</span>
                                                 </template>
                                             </div>
                                             <div class="flex flex-col">
-                                                <span class="font-medium text-[14px] text-slate-800">
+                                                <span class="font-medium text-[14px] text-ink">
                                                     <template v-if="scope.provider === 'github'">GitHub</template>
                                                     <template v-else-if="scope.provider === 'gitlab'">GitLab</template>
                                                     <template v-else-if="scope.provider === 'gitee'">Gitee</template>
                                                     <template v-else>{{ scope.provider.charAt(0).toUpperCase() + scope.provider.slice(1) }}</template>
                                                 </span>
-                                                <span class="text-[13px] text-slate-500 mt-0.5">{{ scope.email }}</span>
+                                                <span class="text-[13px] text-ink-400 mt-0.5">{{ scope.email }}</span>
                                             </div>
                                         </div>
-                                        <button class="text-red-500 hover:text-red-700 hover:bg-red-50 px-3 py-1.5 rounded-md text-[13px] font-medium transition-colors border border-transparent hover:border-red-200 w-full sm:w-auto" @click="handleUnlink(scope)">
+                                        <button class="text-rose-400 hover:text-rose-200 hover:bg-rose-500/10 px-3 py-1.5 rounded-md text-[13px] font-medium transition-colors border border-transparent hover:border-rose-500/30 w-full sm:w-auto" @click="handleUnlink(scope)">
                                             Unlink Identity
                                         </button>
                                     </li>
                                     <li v-if="!identities || identities.length === 0">
                                         <div class="px-6 py-10 flex flex-col items-center justify-center text-center">
-                                            <div class="w-12 h-12 bg-slate-50 border border-slate-100 rounded-full flex items-center justify-center mb-3">
-                                                <i data-lucide="link-2" class="w-5 h-5 text-slate-400"></i>
+                                            <div class="w-12 h-12 bg-surface-2 border border-line-soft rounded-full flex items-center justify-center mb-3">
+                                                <i data-lucide="link-2" class="w-5 h-5 text-ink-400"></i>
                                             </div>
-                                            <p class="text-[14px] font-medium text-slate-700">No linked SSO accounts</p>
-                                            <p class="text-[13px] text-slate-500 mt-1">You haven't linked any third-party accounts yet.</p>
+                                            <p class="text-[14px] font-medium text-ink-200">No linked SSO accounts</p>
+                                            <p class="text-[13px] text-ink-400 mt-1">You haven't linked any third-party accounts yet.</p>
                                         </div>
                                     </li>
                                 </ul>
@@ -250,10 +250,10 @@
             <div>
                 <div class="p-6 sm:p-8 flex flex-col md:flex-row gap-8">
                     <div class="md:w-1/3 flex-shrink-0">
-                        <h3 class="text-base font-medium text-slate-800 mb-1">
+                        <h3 class="text-base font-medium text-ink mb-1">
                             Link New SSO
                         </h3>
-                        <p class="text-sm text-slate-500 leading-relaxed md:pr-4">
+                        <p class="text-sm text-ink-400 leading-relaxed md:pr-4">
                             Choose a provider to link a new OAuth identity.
                         </p>
                     </div>
@@ -263,7 +263,7 @@
                         </div>
                         <div v-else class="ui-sso-providers-wrap">
                             <div class="flex flex-wrap gap-3 ui-sso-providers-list">
-                                <button class="inline-flex items-center justify-center gap-2 bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 text-slate-700 rounded-md py-2 px-4 shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-slate-200 text-[13px] font-medium"
+                                <button class="inline-flex items-center justify-center gap-2 bg-surface border border-line hover:border-line hover:bg-surface-2 hover:text-ink text-ink-200 rounded-md py-2 px-4 shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-[13px] font-medium"
                                     v-for="provider in providers"
                                     :key="provider.name"
                                     @click.prevent="handleLink(provider)"
@@ -277,43 +277,44 @@
                 </div>
             </div>
             </div> <!-- Close flex flex-col w-full divide-y -->
-        </div> <!-- Close bg-white rounded-lg -->
+        </div> <!-- Close bg-surface rounded-lg -->
         </section>
 
         <!-- Right Sidebar (Profile & Help) -->
         <aside class="hidden xl:flex flex-col w-[280px] flex-shrink-0 gap-5">
             <!-- SSO & Security Guide -->
-            <div class="bg-white rounded border border-slate-200 overflow-hidden">
-                <div class="px-5 py-3.5 border-b border-slate-100 bg-white">
-                    <h3 class="text-[13px] font-semibold text-slate-700">Security Guidance</h3>
+            <div class="bg-surface rounded border border-line overflow-hidden">
+                <div class="px-5 py-3.5 border-b border-line-soft bg-surface">
+                    <h3 class="text-[13px] font-semibold text-ink-200">Security Guidance</h3>
                 </div>
                 <div class="p-5">
-                    <p class="text-[12px] text-slate-500 leading-relaxed mb-4">
+                    <p class="text-[12px] text-ink-400 leading-relaxed mb-4">
                         Link your third-party OAuth accounts to enable seamless one-click sign-in and ensure account recovery access.
                     </p>
-                    <a href="https://oauth.net" target="_blank" class="text-[12px] font-medium text-primary hover:text-primary-600 flex items-center gap-1 transition-colors">
+                    <a href="https://oauth.net" target="_blank" class="text-[12px] font-medium text-brand-400 hover:text-brand-300 flex items-center gap-1 transition-colors">
                         Learn more about SSO
                     </a>
                 </div>
             </div>
             
             <!-- Extra Documentation Link -->
-            <div class="bg-white rounded border border-slate-200 overflow-hidden">
-                <div class="px-5 py-3.5 border-b border-slate-100 bg-white">
-                    <h3 class="text-[13px] font-semibold text-slate-700">Need Help?</h3>
+            <div class="bg-surface rounded border border-line overflow-hidden">
+                <div class="px-5 py-3.5 border-b border-line-soft bg-surface">
+                    <h3 class="text-[13px] font-semibold text-ink-200">Need Help?</h3>
                 </div>
                 <div class="p-0">
-                    <ul class="divide-y divide-slate-100">
+                    <ul class="divide-y divide-line-soft">
                         <li>
-                            <a href="https://www.drycc.dev" target="_blank" rel="noopener noreferrer" class="px-5 py-3 text-[12px] text-slate-600 hover:text-slate-900 hover:bg-slate-50 flex items-center justify-between transition-colors w-full">
+                            <a href="https://www.drycc.dev" target="_blank" rel="noopener noreferrer" class="px-5 py-3 text-[12px] text-ink-300 hover:text-ink hover:bg-surface-2 flex items-center justify-between transition-colors w-full">
+
                                 <span>API Documentation</span>
-                                <i data-lucide="external-link" class="w-3.5 h-3.5 text-slate-400"></i>
+                                <i data-lucide="external-link" class="w-3.5 h-3.5 text-ink-400"></i>
                             </a>
                         </li>
                         <li>
-                            <a href="https://drycc.slack.com/" target="_blank" rel="noopener noreferrer" class="px-5 py-3 text-[12px] text-slate-600 hover:text-slate-900 hover:bg-slate-50 flex items-center justify-between transition-colors w-full">
+                            <a href="https://drycc.slack.com/" target="_blank" rel="noopener noreferrer" class="px-5 py-3 text-[12px] text-ink-300 hover:text-ink hover:bg-surface-2 flex items-center justify-between transition-colors w-full">
                                 <span>Community Support</span>
-                                <i data-lucide="external-link" class="w-3.5 h-3.5 text-slate-400"></i>
+                                <i data-lucide="external-link" class="w-3.5 h-3.5 text-ink-400"></i>
                             </a>
                         </li>
                     </ul>

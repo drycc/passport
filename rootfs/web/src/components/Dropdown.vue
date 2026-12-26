@@ -19,10 +19,10 @@
         >
             <slot name="trigger">
                 <button
-                    class="flex items-center gap-2 px-3 py-2 text-sm font-medium text-slate-700 bg-white border border-transparent rounded-lg hover:bg-slate-50 transition-all focus:outline-none group"
+                    class="flex items-center gap-2 px-3 py-2 text-sm font-medium text-ink-200 bg-surface border border-transparent rounded-lg hover:bg-surface-2 transition-all focus:outline-none group"
                     type="button"
                 >
-                    <component class="w-4 h-4 text-primary" aria-hidden="true" :is="triggerIcon" />
+                    <component class="w-4 h-4 text-brand-400" aria-hidden="true" :is="triggerIcon" />
                     <span :class="{ 'is-mobile-hidden': hideLabelOnMobile }">
                         {{ triggerLabel }}
                     </span>
@@ -32,14 +32,14 @@
 
         <ul
             :id="menuId || undefined"
-            v-show="isOpen" class="absolute right-0 mt-2 z-50 w-56 origin-top-right rounded-xl bg-white shadow-lg ring-1 ring-black/5 focus:outline-none py-1 list-none m-0"
+            v-show="isOpen" class="absolute right-0 mt-2 z-50 w-56 origin-top-right rounded-xl bg-surface shadow-lg ring-1 ring-line focus:outline-none py-1 list-none m-0"
             :class="{ 'ui-top-dropdown__menu--open': isOpen }"
             :style="{ width: normalizedMenuWidth }"
         >
             <li v-if="metaValue" class="">
-                <div class="px-4 py-3 border-b border-slate-100">
-                    <span class="block text-xs font-medium text-slate-500 mb-0.5">{{ metaLabel || 'Signed in as' }}</span>
-                    <span class="block text-sm font-semibold text-slate-800 truncate">{{ metaValue }}</span>
+                <div class="px-4 py-3 border-b border-line-soft">
+                    <span class="block text-xs font-medium text-ink-400 mb-0.5">{{ metaLabel || 'Signed in as' }}</span>
+                    <span class="block text-sm font-semibold text-ink truncate">{{ metaValue }}</span>
                 </div>
             </li>
 
@@ -50,23 +50,23 @@
             >
                 <a
                     v-if="item.href"
-                    class="group flex items-center gap-3 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 hover:text-primary transition-colors w-full text-left"
+                    class="group flex items-center gap-3 px-4 py-2.5 text-sm text-ink-200 hover:bg-surface-2 hover:text-brand-300 transition-colors w-full text-left"
                     :href="item.href"
                     :target="item.external ? '_blank' : undefined"
                     :rel="item.external ? 'noopener noreferrer' : undefined"
                     @click="handleItemClick(item, $event)"
                 >
-                    <component v-if="item.icon" class="w-4 h-4 text-slate-400 group-hover:text-primary transition-colors" aria-hidden="true" :is="item.icon" />
+                    <component v-if="item.icon" class="w-4 h-4 text-ink-400 group-hover:text-brand-300 transition-colors" aria-hidden="true" :is="item.icon" />
                     <span>{{ item.label }}</span>
                 </a>
 
                 <button
                     v-else
-                    class="group flex items-center gap-3 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 hover:text-primary transition-colors w-full text-left"
+                    class="group flex items-center gap-3 px-4 py-2.5 text-sm text-ink-200 hover:bg-surface-2 hover:text-brand-300 transition-colors w-full text-left"
                     type="button"
                     @click="handleItemClick(item, $event)"
                 >
-                    <component v-if="item.icon" class="w-4 h-4 text-slate-400 group-hover:text-primary transition-colors" aria-hidden="true" :is="item.icon" />
+                    <component v-if="item.icon" class="w-4 h-4 text-ink-400 group-hover:text-brand-300 transition-colors" aria-hidden="true" :is="item.icon" />
                     <span>{{ item.label }}</span>
                 </button>
             </li>

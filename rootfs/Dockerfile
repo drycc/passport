@@ -8,9 +8,8 @@ WORKDIR /web
 ENV NODE_VERSION="26"
 
 RUN install-stack node $NODE_VERSION && . init-stack \
-  && npm install --global yarn \
-  && yarn install \
-  && yarn build
+  && npm_config_fetch_retries=5 npm_config_fetch_retry_mintimeout=15000 npm_config_fetch_retry_maxtimeout=120000 npm ci \
+  && npm run build
 
 FROM ${DEV_REGISTRY}/drycc/base:${CODENAME}
 
