@@ -9,7 +9,7 @@ metadata:
     heritage: drycc
     component: drycc-passport-job-upgrade
   annotations:
-    component.drycc.cc/version: {{ .Values.imageTag }}
+    component.drycc.dev/version: {{ .Values.imageTag }}
 spec:
   template:
     spec:

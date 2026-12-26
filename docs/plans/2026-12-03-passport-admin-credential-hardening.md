@@ -6,7 +6,7 @@
 
 **Architecture:** Reuse the chart's established `common.secrets.lookup` + `randAlphaNum` pattern (already used for `django-secret-key` and OAuth application secrets) for `admin-username`/`admin-password`/`admin-email` keys. Move `ADMIN_*` out of the shared `passport.envs` helper into the upgrade job only, via `secretKeyRef`. Change `createadminuser` to read `ADMIN_PASSWORD` from the environment and add an explicit `--rotate-password` flag.
 
-**Tech Stack:** Helm 3/4 (dependency `common` ~1.1.6 from `oci://registry.drycc.cc/drycc/charts`), Django management command, unittest.
+**Tech Stack:** Helm 3/4 (dependency `common` ~1.1.6 from `oci://registry.drycc.dev/drycc/charts`), Django management command, unittest.
 
 **Spec:** Risk analysis and approved option A from the review conversation (no separate spec file; the plan is self-contained).
 

@@ -7,7 +7,7 @@
             </a>
         </li>
         <li class="relative hidden md:block">
-            <a class="flex items-center gap-1.5 px-2.5 py-1.5 text-sm font-medium text-slate-700 bg-white border border-transparent rounded-lg hover:bg-slate-50 transition-all focus:outline-none group" href="https://www.drycc.cc/zh-cn/docs/roadmap/" target="_blank" rel="noopener noreferrer">
+            <a class="flex items-center gap-1.5 px-2.5 py-1.5 text-sm font-medium text-slate-700 bg-white border border-transparent rounded-lg hover:bg-slate-50 transition-all focus:outline-none group" href="https://www.drycc.dev/zh-cn/docs/roadmap/" target="_blank" rel="noopener noreferrer">
                 <Zap class="w-4 h-4 text-primary opacity-80" aria-hidden="true" />
                 <span>What's New</span>
             </a>
@@ -52,21 +52,21 @@ export default {
                 {
                     key: "docs",
                     label: "Documentation",
-                    href: "https://www.drycc.cc/docs/",
+                    href: "https://www.drycc.dev/docs/",
                     icon: markRaw(FileText),
                     external: true
                 },
                 {
                     key: "community",
                     label: "Community Support",
-                    href: "https://www.drycc.cc/community/",
+                    href: "https://www.drycc.dev/community/",
                     icon: markRaw(MessageSquare),
                     external: true
                 },
                 {
                     key: "blog",
-                    label: "Drycc.cc Blog",
-                    href: "https://www.drycc.cc/blog/",
+                    label: "drycc.dev Blog",
+                    href: "https://www.drycc.dev/blog/",
                     icon: markRaw(BookOpen),
                     external: true
                 },

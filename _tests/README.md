@@ -203,11 +203,11 @@ Exact commands (each e2e run created and deleted its own fresh kind cluster):
 ```bash
 export PATH=/tmp/opencode/bin:$PATH
 export KIND_EXPERIMENTAL_PROVIDER=podman
-export DEV_REGISTRY=registry.drycc.cc
+export DEV_REGISTRY=registry.drycc.dev
 export CODENAME=trixie
 PROFILE=core _tests/passport-e2e.sh       # 6/6 PASS, exit 0
 PROFILE=extended _tests/passport-e2e.sh   # 12/12 PASS, exit 0
-DEV_REGISTRY=registry.drycc.cc CODENAME=trixie make test   # PASS, exit 0
+DEV_REGISTRY=registry.drycc.dev CODENAME=trixie make test   # PASS, exit 0
 ```
 
 `make test` runs only `test-style` (flake8 + shellcheck, both clean) and

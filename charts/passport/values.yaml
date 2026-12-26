@@ -1,7 +1,7 @@
 imageOrg: "drycc"
 imagePullPolicy: "Always"
 imageTag: "canary"
-imageRegistry: "registry.drycc.cc"
+imageRegistry: "registry.drycc.dev"
 
 ## Enable diagnostic mode
 ##
@@ -28,7 +28,7 @@ api:
     #   cpu: 100m
     #   memory: 30Mi
   nodeAffinityPreset:
-    key: "drycc.cc/node"
+    key: "drycc.dev/node"
     type: "soft"
     values:
     - "true"
@@ -51,7 +51,7 @@ celery:
     #   cpu: 100m
     #   memory: 30Mi
   nodeAffinityPreset:
-    key: "drycc.cc/node"
+    key: "drycc.dev/node"
     type: "soft"
     values:
     - "true"

@@ -9,7 +9,7 @@ describe("Vue test harness", () => {
       props: {
         triggerLabel: "Account",
         triggerIcon: { render: () => null },
-        items: [{ label: "Documentation", href: "https://www.drycc.cc/" }],
+        items: [{ label: "Documentation", href: "https://www.drycc.dev/" }],
       },
     });
 
@@ -23,7 +23,7 @@ describe("Vue test harness", () => {
     expect(wrapper.get("ul").classes()).toContain(
       "ui-top-dropdown__menu--open",
     );
-    expect(wrapper.get('a[href="https://www.drycc.cc/"]').text()).toBe(
+    expect(wrapper.get('a[href="https://www.drycc.dev/"]').text()).toBe(
       "Documentation",
     );
   });

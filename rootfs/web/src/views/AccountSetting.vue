@@ -305,7 +305,7 @@
                 <div class="p-0">
                     <ul class="divide-y divide-slate-100">
                         <li>
-                            <a href="https://www.drycc.cc" target="_blank" rel="noopener noreferrer" class="px-5 py-3 text-[12px] text-slate-600 hover:text-slate-900 hover:bg-slate-50 flex items-center justify-between transition-colors w-full">
+                            <a href="https://www.drycc.dev" target="_blank" rel="noopener noreferrer" class="px-5 py-3 text-[12px] text-slate-600 hover:text-slate-900 hover:bg-slate-50 flex items-center justify-between transition-colors w-full">
                                 <span>API Documentation</span>
                                 <i data-lucide="external-link" class="w-3.5 h-3.5 text-slate-400"></i>
                             </a>
