@@ -88,8 +88,12 @@ describe("access token metadata", () => {
     expect(wrapper.text()).toContain(TOKEN_METADATA.application);
     expect(wrapper.text()).toContain(TOKEN_METADATA.scope);
     expect(wrapper.text()).toContain(TOKEN_METADATA.created);
-    expect(wrapper.text()).toContain(TOKEN_METADATA.updated);
     expect(wrapper.text()).toContain(TOKEN_METADATA.expires);
+    const headings = wrapper.findAll("thead th").map((heading) => heading.text());
+    expect(headings).not.toContain("Updated");
+    expect(wrapper.get("section").classes()).toContain("min-w-0");
+    expect(wrapper.get('[role="region"]').classes()).toContain("overflow-x-auto");
+    expect(wrapper.get("table").classes()).toContain("min-w-[38rem]");
   });
 
   it("does not render a raw token or token column for a legacy API row", async () => {

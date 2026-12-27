@@ -4,14 +4,14 @@
     <nav-bar />
     <main class="max-w-[1600px] w-full mx-auto p-6 flex flex-col lg:flex-row gap-6 flex-1">
         <account-sidebar :is-access-token-active="true"  />
-        <section class="flex-1 flex flex-col">
+        <section class="flex w-full min-w-0 flex-1 flex-col">
             <access-token-delete ref="accessTokenDelete" v-if="isShowDelete"
               :token="token"
               @closeDelete="closeDelete"
             />
             
             <!-- Table Card -->
-            <div class="bg-surface rounded-lg shadow-sm border border-line overflow-hidden flex-1 flex flex-col min-h-[600px]">
+            <div class="flex min-h-[600px] min-w-0 max-w-full flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
                 <!-- Header -->
                 <div class="px-6 py-5 border-b border-line-soft flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
@@ -21,35 +21,33 @@
                 </div>
 
                 <!-- Table Content -->
-                <div class="w-full overflow-x-auto">
-                    <table class="w-full text-left text-sm text-ink-300">
+                <div class="w-full max-w-full overflow-x-auto" role="region" aria-label="Access tokens" tabindex="0">
+                    <table class="w-full min-w-[38rem] text-left text-sm text-ink-300">
                         <thead class="bg-surface-2/50 border-b border-line text-ink-400 text-xs tracking-wider font-medium">
                             <tr>
-                                <th class="px-6 py-4">ID</th>
-                                <th class="px-6 py-4">Application</th>
-                                <th class="px-6 py-4">Scope</th>
-                                <th class="px-6 py-4">Created</th>
-                                <th class="px-6 py-4">Updated</th>
-                                <th class="px-6 py-4">Expires</th>
-                                <th class="px-6 py-4 text-right w-16"></th>
+                                <th class="px-4 py-4">ID</th>
+                                <th class="px-4 py-4">Application</th>
+                                <th class="px-4 py-4">Scope</th>
+                                <th class="px-4 py-4">Created</th>
+                                <th class="px-4 py-4">Expires</th>
+                                <th class="w-16 px-4 py-4 text-right"></th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-line-soft">
                             <tr v-for="(token, index) in tokens" :key="index" class="hover:bg-brand-500/10 transition-colors">
-                                <td class="px-6 py-4 font-mono text-xs text-ink-400">{{ token.id }}</td>
-                                <td class="px-6 py-4 font-medium text-ink">{{ token.application }}</td>
-                                <td class="px-6 py-4">{{ token.scope }}</td>
-                                <td class="px-6 py-4 whitespace-nowrap">{{ token.created }}</td>
-                                <td class="px-6 py-4 whitespace-nowrap">{{ token.updated }}</td>
-                                <td class="px-6 py-4 whitespace-nowrap">{{ token.expires }}</td>
-                                <td class="px-6 py-4 text-right whitespace-nowrap">
+                                <td class="px-4 py-4 font-mono text-xs text-ink-400">{{ token.id }}</td>
+                                <td class="px-4 py-4 font-medium text-ink">{{ token.application }}</td>
+                                <td class="px-4 py-4">{{ token.scope }}</td>
+                                <td class="px-4 py-4 whitespace-nowrap">{{ token.created }}</td>
+                                <td class="px-4 py-4 whitespace-nowrap">{{ token.expires }}</td>
+                                <td class="px-4 py-4 text-right whitespace-nowrap">
                                   <button @click="showDelete(index)" class="text-ink-400 hover:text-rose-300 hover:bg-rose-500/10 p-2 rounded-md transition-colors" title="Delete token">
                                     <Trash2 class="w-4 h-4" />
                                   </button>
                                 </td>
                             </tr>
                             <tr v-if="!tokens || tokens.length === 0">
-                                <td colspan="7" class="px-6 py-16">
+                                <td colspan="6" class="px-6 py-16">
                                     <div class="flex flex-col items-center justify-center text-center">
                                         <div class="w-16 h-16 bg-surface-2 border border-line-soft rounded-full flex items-center justify-center mb-4">
                                             <div class="w-10 h-10 border border-line bg-surface rounded-full flex items-center justify-center shadow-sm">
