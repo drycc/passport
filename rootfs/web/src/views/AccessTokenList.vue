@@ -90,7 +90,7 @@
                 <div class="p-0">
                     <ul class="divide-y divide-line-soft">
                         <li>
-                            <a href="https://www.drycc.dev" target="_blank" rel="noopener noreferrer" class="px-5 py-3 text-[12px] text-ink-300 hover:text-ink hover:bg-surface-2 flex items-center justify-between transition-colors w-full">
+                            <a href="https://drycc.dev/topics/" target="_blank" rel="noopener noreferrer" class="px-5 py-3 text-[12px] text-ink-300 hover:text-ink hover:bg-surface-2 flex items-center justify-between transition-colors w-full">
 
                                 <span>API Documentation</span>
                                 <i data-lucide="external-link" class="w-3.5 h-3.5 text-ink-400"></i>

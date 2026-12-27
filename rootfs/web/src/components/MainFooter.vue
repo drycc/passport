@@ -7,7 +7,7 @@
                 <a class="hover:text-brand-300 transition-colors" href="https://legal.doopai.com/#/doopai-privacy-policy" target="_blank" rel="noopener noreferrer">Privacy</a>
                 <a class="hover:text-brand-300 transition-colors" href="https://github.com/drycc" target="_blank" rel="noopener noreferrer">Open Source</a>
                 <a class="hover:text-brand-300 transition-colors" href="https://drycc.slack.com/" target="_blank" rel="noopener noreferrer">Community</a>
-                <a class="hover:text-brand-300 transition-colors" href="https://www.drycc.dev/" target="_blank" rel="noopener noreferrer">Documentation</a>
+                <a class="hover:text-brand-300 transition-colors" href="https://drycc.dev/topics/" target="_blank" rel="noopener noreferrer">Documentation</a>
                 <a class="hover:text-brand-300 transition-colors" href="https://tawk.to/chat/6234b5491ffac05b1d7f4669/1fueu8a9t" target="_blank" rel="noopener noreferrer">Support</a>
             </div>
             
@@ -15,7 +15,7 @@
                 <span class="text-ink-400">© {{year}} drycc.dev</span>
                 <a class="hover:text-brand-300 transition-colors" href="https://github.com/drycc" target="_blank" rel="noopener noreferrer">Open Source</a>
                 <a class="hover:text-brand-300 transition-colors" href="https://drycc.slack.com/" target="_blank" rel="noopener noreferrer">Community</a>
-                <a class="hover:text-brand-300 transition-colors" href="https://www.drycc.dev/" target="_blank" rel="noopener noreferrer">Documentation</a>
+                <a class="hover:text-brand-300 transition-colors" href="https://drycc.dev/topics/" target="_blank" rel="noopener noreferrer">Documentation</a>
                 <a class="hover:text-brand-300 transition-colors" href="https://tawk.to/chat/6234b5491ffac05b1d7f4669/1fueu8a9t" target="_blank" rel="noopener noreferrer">Support</a>
                 <a class="hover:text-brand-300 transition-colors" href="https://github.com/drycc/workflow/issues" target="_blank" rel="noopener noreferrer">Issues</a>
 

@@ -21,6 +21,7 @@ acceptance gates are defined in the global design and are not duplicated here.
   `templates/base/layout.html`; dark footer styling; hCaptcha dark theme on
   registration; canonical mark in `static/icons/logo.svg` and
   `static/icons/favicon.svg`.
+- Website resource links point at the current `drycc.dev/topics/` routes, including the roadmap, community, and release notes topics.
 - Root-level `mock/` development Mock Service with Vite middleware for the
   authenticated console routes, README, and unit tests; `rootfs/web/vite.config.ts`
   enables it for dev/preview and `DRYCC_MOCK=0` restores the Django proxy.
@@ -32,7 +33,7 @@ acceptance gates are defined in the global design and are not duplicated here.
 
 ## Verification
 
-- `rootfs/web`: `npm run test:unit` (11 files / 90 tests) and `npm run build`
+- `rootfs/web`: `npm run test:unit` (12 files / 91 tests) and `npm run build`
   pass, including the brand integration spec, `messageContent.spec.ts`
   dark-class assertions, and the Passport Mock Service contract tests.
 - Django suite: 204 tests pass (1 skipped) using the cached Passport test

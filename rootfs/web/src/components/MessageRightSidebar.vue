@@ -104,7 +104,7 @@ const handleMarkAllAsRead = async () => {
             <LifeBuoy class="w-4 h-4 shrink-0" />
             Contact Support
           </a>
-          <a href="https://www.drycc.dev/zh-cn/docs/" target="_blank" class="flex items-center justify-center gap-2 w-full py-2 px-4 bg-white/5 hover:bg-white/10 border border-white/10 text-[13px] font-semibold text-ink-200 hover:text-white rounded-lg transition-colors focus:outline-none">
+          <a href="https://drycc.dev/topics/zh-cn/" target="_blank" class="flex items-center justify-center gap-2 w-full py-2 px-4 bg-white/5 hover:bg-white/10 border border-white/10 text-[13px] font-semibold text-ink-200 hover:text-white rounded-lg transition-colors focus:outline-none">
 
             <BookOpen class="w-4 h-4 shrink-0 opacity-70" />
             Read Documentation
