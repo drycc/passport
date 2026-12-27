@@ -52,6 +52,9 @@ describe("formatMessageContent", () => {
 
     expect(container.querySelector("strong")?.textContent).toBe("bold");
     expect(container.querySelector("code")?.textContent).toBe("x < y");
+    expect(container.querySelector("strong")?.className).toContain("text-ink");
+    expect(container.querySelector("code")?.className).toContain("bg-rose-500/10");
+    expect(container.querySelector("code")?.className).toContain("font-mono");
     expect(container.querySelector("b")).toBeNull();
   });
 

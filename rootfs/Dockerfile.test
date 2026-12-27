@@ -1,25 +1,12 @@
 ARG CODENAME
 ARG DEV_REGISTRY
-FROM ${DEV_REGISTRY}/drycc/base:${CODENAME} as build-app
-
-ADD web /web
-WORKDIR /web
-
-ENV NODE_VERSION="26"
-
-RUN install-stack node $NODE_VERSION && . init-stack \
-  && npm install --global yarn \
-  && yarn install \
-  && yarn build
-
-
-ARG CODENAME
 FROM ${DEV_REGISTRY}/drycc/base:${CODENAME}
 
 ARG DRYCC_UID=1001 \
   DRYCC_GID=1001 \
   DRYCC_HOME_DIR=/workspace \
   PYTHON_VERSION="3.15" \
+  NODE_VERSION="26" \
   VALKEY_VERSION="9.1.3" \
   POSTGRES_VERSION="18.4" \
   GOSU_VERSION="1.20"
@@ -38,6 +25,7 @@ RUN buildDeps='gcc rustc cargo libffi-dev musl-dev libldap2-dev libsasl2-dev'; \
   && curl -SsL https://cli.codecov.io/latest/$([ $(dpkg --print-architecture) == "arm64" ] && echo linux-arm64 || echo linux)/codecov -o /usr/local/bin/codecov \
   && chmod +x /usr/local/bin/codecov \
   && install-stack python $PYTHON_VERSION \
+  && install-stack node $NODE_VERSION \
   && install-stack valkey $VALKEY_VERSION \
   && install-stack postgresql $POSTGRES_VERSION \
   && install-stack gosu $GOSU_VERSION && . init-stack \
@@ -74,7 +62,6 @@ RUN buildDeps='gcc rustc cargo libffi-dev musl-dev libldap2-dev libsasl2-dev'; \
 
 COPY . ${DRYCC_HOME_DIR}
 COPY --chown=${DRYCC_UID}:${DRYCC_GID} . ${DRYCC_HOME_DIR}
-COPY --chown=${DRYCC_UID}:${DRYCC_GID} --from=build-app /web/dist ${DRYCC_HOME_DIR}/web/dist
 
 WORKDIR ${DRYCC_HOME_DIR}
 CMD ["bin/boot"]

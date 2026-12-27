@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" width="44" height="44" role="img" aria-label="Drycc">
+  <rect x="1" y="1" width="42" height="42" rx="10" fill="#0b1b3a"/>
+  <rect x="1" y="1" width="42" height="42" rx="10" fill="none" stroke="#2d4a6e" stroke-width="2"/>
+  <path d="M12 13l9 9-9 9" fill="none" stroke="#3FB1E5" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="24" y="27" width="9" height="4" rx="2" fill="#34D399"/>
+</svg>

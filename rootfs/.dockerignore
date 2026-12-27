@@ -1,0 +1,17 @@
+# Build context excludes. Dockerfile.test shares this context and runs tests
+# from the copied tree.
+.coverage
+.coveragerc
+.dockerignore
+Dockerfile
+Dockerfile.test
+Makefile
+logs
+.venv
+*.pyc
+*/*.pyc
+*/*/*.pyc
+*/*/*/*.pyc
+web/node_modules
+web/coverage
+web/dist
