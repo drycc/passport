@@ -9,6 +9,34 @@ Before running the web frontend, ensure you have the following installed:
 - npm or yarn
 - Python environment with Django backend
 
+## Local UI Preview with Mock Service
+
+`npm run dev` starts Vite with the development-only Mock Service enabled by
+default, so the authenticated Vue console can be previewed without Django,
+PostgreSQL, or Valkey:
+
+```bash
+cd web
+npm install
+npm run dev -- --host 0.0.0.0 --port 5173
+```
+
+The mock lives in the repository root `mock/` directory. It serves deterministic
+`/settings/` and `/user/` responses with in-memory state for profile updates,
+password validation, access tokens, linked identities, message read state,
+pagination/filtering, and message preferences. Django-rendered login,
+registration, password reset, and OAuth authorize pages are not mocked. See
+`../mock/README.md` for the covered routes and opt-out behavior.
+
+Set `DRYCC_MOCK=0` when you want the existing Vite proxy to a real Django
+backend instead:
+
+```bash
+DRYCC_MOCK=0 VUE_APP_BASE_URL=http://localhost:8000/ npm run dev
+```
+
+Production builds never import or emit the Mock Service.
+
 ## Setup Instructions
 
 ### 1. Backend Setup
@@ -58,7 +86,8 @@ The application will be available at `http://localhost:5173`.
 
 The following environment variables are required:
 
-- `VUE_APP_BASE_URL` - The base URL of the Django backend API
+- `DRYCC_MOCK` - Set to `0` to disable the built-in Mock Service and use the Django backend proxy
+- `VUE_APP_BASE_URL` - The base URL of the Django backend API when the Mock Service is disabled
 - `CSRF_TRUSTED_ORIGINS` - Trusted origins for CSRF protection
 
 ## Project Structure

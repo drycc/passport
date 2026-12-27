@@ -27,6 +27,17 @@ files. Passport-local scope is recorded in
 `docs/specs/2026-12-27-brand-restyle-design.md`; the cross-repository contract
 is in `../workflow/docs/specs/2026-12-27-drycc-brand-refresh-design.md`.
 
+## Local Mock Service
+
+The development-only Passport Mock Service lives in the repository root
+`mock/` directory. Vite installs it for dev and preview servers; production
+builds must never import or emit it. `npm run dev` enables it by default, and
+`DRYCC_MOCK=0` restores the backend proxy to `VUE_APP_BASE_URL`. The mock covers
+only authenticated Vue console routes and in-memory mutations; Django login,
+registration, password reset, and OAuth authorize pages remain real backend
+flows. Keep mock routes and fixtures aligned with the Django serializers and
+update mock tests when an API response shape changes.
+
 ## Build and Test
 
 - `make test` — `test-style` plus `test-unit`
